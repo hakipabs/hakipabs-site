@@ -32,6 +32,7 @@ def block_after(norm, header_re):
     if not m:
         return None
     items, closing, blanks = [], "", 0
+    after_closing = False                          # past a blessing, only a new "*" item continues the block
     for line in norm[m.end():].splitlines()[1:]:
         t = line.strip()
         if not t or t == "*":
@@ -43,10 +44,12 @@ def block_after(norm, header_re):
         if any(t.startswith(h) for h in STOP_HEADERS):
             break
         if t.startswith("*"):
+            after_closing = False
             items.append(re.sub(r"\s+", " ", t.lstrip("* ").strip(" .")).replace(" ב ת ", " בת ") + ".")
         elif any(t.startswith(c) for c in CLOSERS):
-            closing = re.sub(r"\s+", " ", t).strip()
-        elif items:
+            closing = re.sub(r"(?<!\S)ש (?=\S)", "ש", re.sub(r"\s+", " ", t)).strip()   # "ש יגדל" -> "שיגדל"
+            after_closing = True
+        elif items and not after_closing:
             items[-1] = (items[-1].rstrip(".") + " " + t.strip(" .")).strip() + "."
         else:
             break
