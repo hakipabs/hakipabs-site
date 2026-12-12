@@ -190,5 +190,15 @@ window.runTests = function () {
   __sheets['מתנדבים'] = saved;
   check('crash answers error and is logged', crashed === 'error' && tab('יומן').some(r => r[2] === 'שגיאה'), crashed);
 
+  // 16. Nobody to send to: the reason is said. Fresh sheet, so the rows above are not disturbed.
+  __resetSheets(TABS_); Object.keys(__cache).forEach(k => delete __cache[k]);
+  tab('רכזים').push(['שרה הרכזת', '050-1110001']);
+  reset(); text(COORD, 'א, ב, ג, ד');
+  check('no volunteers at all', /אין עדיין מתנדבים רשומים/.test(lastText(COORD)) && /כתבו לבוט: חסד|כותבים לבוט: חסד/.test(lastText(COORD)), lastText(COORD));
+  text(COORD, 'חסד הצטרפות שרה');
+  reset(); text(COORD, 'א, ב, ג, ד');
+  check('the coordinator is the only volunteer', /חוץ ממך/.test(lastText(COORD)) && last(COORD).type === 'text', lastText(COORD));
+  check('nothing was opened', tab('קריאות').length === 1 && text(COORD, 'מתי מנחה') === 'skip', tab('קריאות'));
+
   return results;
 };

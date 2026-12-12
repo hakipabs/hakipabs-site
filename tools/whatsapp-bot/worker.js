@@ -80,7 +80,7 @@ async function handleUpdate_(body, env) {
 // ---------- מערך החסד: ניתוב ל-Apps Script נפרד ----------
 
 const HESED_TEXT_ = /^(חסד|הסר|הסרה)( |$)/;   // אחרי norm(): "חסד", "חסד הצטרפות דוד", "הסר"
-const HESED_ROLES_TTL = 600;                  // שניות: כמה זמן זוכרים מי הרכזים
+const HESED_ROLES_TTL = 120;                  // שניות: כמה זמן זוכרים מי הרכזים (רכז חדש בגיליון מזוהה תוך שתי דקות)
 let hesedRoles_ = { at: 0, set: null };
 
 /** true = החסד טיפל בהודעה (או שהיא שלו ונכשלה, והשולח קיבל הודעת תקלה). false = בוט המידע עונה כרגיל. */
@@ -98,37 +98,29 @@ async function hesedTook_(env, v, m) {
   return true;
 }
 
-async function hesedCall_(env, body) {
+async function hesedCall_(env, body, timeoutMs) {
   try {
     // Apps Script מריץ את doPost ועונה בהפניה (302); fetch עוקב אחריה ומקבל את התשובה
     const r = await fetch(env.HESED_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(Object.assign({ k: env.HESED_KEY || '' }, body)), signal: AbortSignal.timeout(20000) });
+      body: JSON.stringify(Object.assign({ k: env.HESED_KEY || '' }, body)), signal: AbortSignal.timeout(timeoutMs || 20000) });
     const t = (await r.text()).trim();
     if (t !== 'handled' && t !== 'skip' && !body.op) console.log('hesed answered', r.status, t.slice(0, 200));
     return t;
   } catch (e) { console.log('hesed call failed', e && e.message || e); return ''; }
 }
 
-// רשימת הרכזים מגיעה כחתימות (HMAC) של המספרים, לא כמספרים. נשמרת בזיכרון ובמטמון של Cloudflare לכמה דקות
+// רשימת הרכזים מגיעה כחתימות (HMAC) של המספרים, לא כמספרים, ונשמרת בזיכרון לשתי דקות.
+// רענון שנכשל משאיר את הרשימה האחרונה (ניסיון חוזר אחרי דקה), כדי שרכז באמצע פתיחת קריאה לא ייפול לבוט המידע
 async function hesedCoordinators_(env) {
   const now = Date.now();
   if (hesedRoles_.set && now - hesedRoles_.at < HESED_ROLES_TTL * 1000) return hesedRoles_.set;
-  const cache = typeof caches !== 'undefined' && caches.default;
-  const key = new Request('https://hesed-roles.hakipabs.invalid/v1');
   let list = null;
   try {
-    const hit = cache && await cache.match(key);
-    if (hit) list = await hit.json();
-    else {
-      const j = JSON.parse(await hesedCall_(env, { op: 'roles' }));
-      if (Array.isArray(j.coordinators)) {
-        list = j.coordinators;
-        if (cache) await cache.put(key, new Response(JSON.stringify(list), { headers: { 'cache-control': `max-age=${HESED_ROLES_TTL}` } }));
-      }
-    }
+    const j = JSON.parse(await hesedCall_(env, { op: 'roles' }, 8000));
+    if (Array.isArray(j.coordinators)) list = j.coordinators;
   } catch (e) { console.log('hesed roles failed', e && e.message || e); }
-  // נכשל: דקה בלי רכזים (הכפתורים ו"חסד" ממשיכים לעבוד), ואז ניסיון חוזר
-  hesedRoles_ = list ? { at: now, set: new Set(list) } : { at: now - (HESED_ROLES_TTL - 60) * 1000, set: new Set() };
+  hesedRoles_ = list ? { at: now, set: new Set(list) }
+    : { at: now - (HESED_ROLES_TTL - 60) * 1000, set: hesedRoles_.set || new Set() };
   return hesedRoles_.set;
 }
 

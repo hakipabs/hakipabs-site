@@ -16,12 +16,13 @@ window.runWorkerTests = async function (workerSource) {
   tab('רכזים').push(['שרה הרכזת', '050-1110001']);
   tab('מתנדבים').push(['Yossi', A, 'כן', new Date(), new Date()]);
 
-  let hesedCalls = [], workerSent = [], hesedDown = false;
+  let hesedCalls = [], workerSent = [], hesedDown = false, rolesDown = false;
   window.fetch = async (url, init) => {
     url = String(url);
     if (url === HESED_URL) {
       if (hesedDown) throw new Error('hesed is down');
       const body = JSON.parse(init.body);
+      if (rolesDown && body.op === 'roles') throw new Error('roles are down');
       hesedCalls.push(body);
       return new Response(doPost({ postData: { contents: init.body } }).text);
     }
@@ -144,7 +145,21 @@ window.runWorkerTests = async function (workerSource) {
   await deliver(w, withHesed, [{ statuses: [{ status: 'failed', recipient_id: A, errors: [{ code: 131026 }] }] }]);
   check('failed status reaches the hesed log', tab('יומן').some(r => r[1] === A && /131026/.test(r[3])) && workerSent.length === 0, tab('יומן').slice(-1));
 
-  // 9. Hesed is down
+  // 9. The coordinator list: refreshed after two minutes, and kept when a refresh fails
+  const realNow = Date.now; let skew = 0; Date.now = () => realNow() + skew;
+  tab('רכזים').push(['דני הרכז', A]);          // A becomes a coordinator in the sheet
+  reset();
+  await deliver(w, withHesed, [text(A, 'קריאות')]);
+  check('new coordinator, inside the two minutes: still a member', msgCalls().length === 0 && workerSent.length === 1, [hesedCalls, workerSent]);
+  skew += 121000; reset();
+  await deliver(w, withHesed, [text(A, 'קריאות')]);
+  check('new coordinator, after two minutes: recognised', rolesCalls().length === 1 && workerSent.length === 0 && /הקריאות האחרונות/.test(hesedText(__sent[0])), [hesedCalls, workerSent, __sent]);
+  skew += 121000; rolesDown = true; reset();
+  await deliver(w, withHesed, [text(A, 'קריאות')]);
+  check('refresh fails: the last list is kept, the coordinator still reaches hesed', workerSent.length === 0 && /הקריאות האחרונות/.test(hesedText(__sent[0])), [workerSent, __sent]);
+  rolesDown = false; Date.now = realNow;
+
+  // 10. Hesed is down
   hesedDown = true; reset();
   await deliver(w, withHesed, [tplTap(A, 'h:take:1')]);
   check('hesed down, hesed button: the sender is told to try again', workerSent.length === 1 && /תקלה זמנית/.test(workerText(workerSent[0])), workerSent);

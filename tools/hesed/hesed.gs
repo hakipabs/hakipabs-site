@@ -266,8 +266,13 @@ function askConfirm_(from, d) {
     step: 'confirm', type: clean_(d.type, HESED.maxParam), when: clean_(d.when, HESED.maxParam),
     area: clean_(d.area, HESED.maxParam), details: String(d.details || '').trim().slice(0, HESED.maxDetails),
   };
-  const n = activeVolunteers_().filter(v => v.phone !== from).length;
-  if (!n) { clearState_(from); return reply_(from, 'אין עדיין מתנדבים רשומים, אז אין למי לשלוח. מתנדבים מצטרפים כשהם כותבים לבוט: חסד'); }
+  const all = activeVolunteers_();
+  const n = all.filter(v => v.phone !== from).length;
+  if (!n) {
+    clearState_(from);
+    return reply_(from, (all.length ? 'אין מתנדבים רשומים חוץ ממך, ורכז/ת לא מקבל/ת את הקריאות שפתח/ה בעצמו/ה.'
+      : 'אין עדיין מתנדבים רשומים, אז אין למי לשלוח.') + ' מתנדבים מצטרפים כשהם כותבים לבוט: חסד');
+  }
   setState_(from, st);
   return buttons_(from, `לבדיקה לפני שליחה:\n\n*כל המתנדבים יראו:*\n${st.type}\nמועד: ${st.when}\nאזור: ${st.area}\n\n` +
     `*רק מי שלוקח יראה:*\n${st.details}\n\nלשלוח ל-${n} מתנדבים?`, [[ACT_ + 'send', 'שלח למתנדבים'], [ACT_ + 'abort', 'ביטול']]);
