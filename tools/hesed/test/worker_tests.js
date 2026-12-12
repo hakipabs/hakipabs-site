@@ -1,0 +1,160 @@
+// Integration tests: the real info bot Worker (site/tools/whatsapp-bot/worker.js) in front of the real hesed.gs.
+// The Worker's outgoing fetch is stubbed: the hesed address runs doPost, Meta and the site are recorded or faked.
+window.runWorkerTests = async function (workerSource) {
+  const results = [];
+  const check = (name, cond, info) => results.push({ name, ok: !!cond, info: cond ? '' : JSON.stringify(info).slice(0, 600) });
+  const load = async () => (await import(URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' })))).default;
+
+  const COORD = '972501110001', A = '972501110002', STRANGER = '972501110009';
+  const HESED_URL = 'https://script.example/hesed/exec';
+  const base = { VERIFY_TOKEN: 'vt', APP_SECRET: 'secret', WA_TOKEN: 'tok', PHONE_NUMBER_ID: 'pid' };
+  const withHesed = Object.assign({ HESED_URL, HESED_KEY: 'k123' }, base);
+
+  const tab = n => __sheets[n]._data;
+  __resetSheets(TABS_);
+  Object.keys(__cache).forEach(k => delete __cache[k]);
+  tab('רכזים').push(['שרה הרכזת', '050-1110001']);
+  tab('מתנדבים').push(['Yossi', A, 'כן', new Date(), new Date()]);
+
+  let hesedCalls = [], workerSent = [], hesedDown = false;
+  window.fetch = async (url, init) => {
+    url = String(url);
+    if (url === HESED_URL) {
+      if (hesedDown) throw new Error('hesed is down');
+      const body = JSON.parse(init.body);
+      hesedCalls.push(body);
+      return new Response(doPost({ postData: { contents: init.body } }).text);
+    }
+    if (url.startsWith('https://graph.facebook.com/')) { workerSent.push(JSON.parse(init.body)); return new Response('{}'); }
+    if (url.includes('/data/board.json')) return new Response(JSON.stringify({ whatsapp_group: 'https://chat.example/g', email: 'vaad@example.org' }));
+    return new Response('{}', { status: 404 });
+  };
+  const reset = () => { hesedCalls = []; workerSent = []; __sent.length = 0; };
+  const msgCalls = () => hesedCalls.filter(c => !c.op);
+  const rolesCalls = () => hesedCalls.filter(c => c.op === 'roles');
+  const workerText = m => !m ? '' : m.type === 'text' ? m.text.body : m.type === 'interactive' ? m.interactive.body.text : JSON.stringify(m);
+  const hesedText = m => !m ? '' : m.type === 'text' ? m.text.body : m.type === 'interactive' ? m.interactive.body.text : JSON.stringify(m);
+
+  const sign = async (body, secret) => {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
+    return 'sha256=' + [...mac].map(b => b.toString(16).padStart(2, '0')).join('');
+  };
+  const url = 'https://hakipa-wa.example.workers.dev/';
+  const run = async (worker, env, req) => { const waits = []; const res = await worker.fetch(req, env, { waitUntil: p => waits.push(p) }); await Promise.all(waits); return res; };
+  let mid = 0;
+  const value = (from, msg, name) => ({ contacts: [{ wa_id: from, profile: { name: name || '' } }], messages: [Object.assign({ id: 'w' + (++mid), from }, msg)] });
+  const deliver = async (worker, env, values) => {
+    const body = JSON.stringify({ entry: [{ changes: values.map(v => ({ value: v })) }] });
+    return run(worker, env, new Request(url, { method: 'POST', body, headers: { 'x-hub-signature-256': await sign(body, 'secret') } }));
+  };
+  const text = (from, body, name) => value(from, { type: 'text', text: { body } }, name);
+  const itap = (from, id, name) => value(from, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id, title: 'x' } } }, name);
+  const tplTap = (from, payload) => value(from, { type: 'button', button: { payload, text: 'x' } });
+
+  // 1. The door itself
+  let w = await load();
+  let res = await run(w, base, new Request(url + '?hub.mode=subscribe&hub.verify_token=vt&hub.challenge=12345'));
+  check('verify ok echoes challenge', res.status === 200 && (await res.text()) === '12345', res.status);
+  res = await run(w, base, new Request(url + '?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=1'));
+  check('verify wrong token 403', res.status === 403, res.status);
+  const b0 = JSON.stringify({ entry: [{ changes: [{ value: text(STRANGER, 'חסד') }] }] });
+  reset();
+  res = await run(w, withHesed, new Request(url, { method: 'POST', body: b0, headers: { 'x-hub-signature-256': await sign(b0, 'other') } }));
+  check('bad signature 401, nothing routed', res.status === 401 && hesedCalls.length === 0 && workerSent.length === 0, res.status);
+  res = await run(w, withHesed, new Request(url, { method: 'POST', body: b0 }));
+  check('missing signature 401', res.status === 401 && hesedCalls.length === 0, res.status);
+
+  // 2. Without HESED_URL the bot behaves exactly as before
+  reset();
+  res = await deliver(w, base, [text(STRANGER, 'שלום')]);
+  check('no HESED_URL: 200 and the menu', res.status === 200 && workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), workerSent);
+  await deliver(w, base, [text(STRANGER, 'חסד'), tplTap(A, 'h:take:1')]);
+  check('no HESED_URL: hesed is never called', hesedCalls.length === 0, hesedCalls);
+  reset();
+  await deliver(w, base, [text(STRANGER, 'הצטרפות')]);
+  check('no HESED_URL: groups answer has no hesed line', workerSent.length === 1 && !/חסד/.test(workerText(workerSent[0])), workerSent);
+
+  // 3. A normal member: answered by the info bot, hesed gets no message
+  w = await load(); reset();
+  await deliver(w, withHesed, [text(STRANGER, 'שלום')]);
+  check('member hello: menu from the info bot', workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), workerSent);
+  check('member hello: hesed asked only for the coordinator list', rolesCalls().length === 1 && msgCalls().length === 0, hesedCalls);
+  await deliver(w, withHesed, [text(STRANGER, 'תפריט')]);
+  check('coordinator list is cached', rolesCalls().length === 1, hesedCalls);
+  reset();
+  await deliver(w, withHesed, [text(STRANGER, 'הצטרפות')]);
+  check('"הצטרפות": groups answer, now with the hesed line', workerSent.length === 1 && /קבוצת העדכונים/.test(workerText(workerSent[0])) && /כתבו: חסד/.test(workerText(workerSent[0])) && msgCalls().length === 0, workerSent);
+  reset();
+  await deliver(w, withHesed, [value(STRANGER, { type: 'image', image: { id: 'x' } })]);
+  check('member image: info bot answers, hesed not asked', workerSent.length === 1 && msgCalls().length === 0, [workerSent, hesedCalls]);
+
+  // 4. The keyword and the buttons go to hesed, and the info bot stays silent
+  reset();
+  await deliver(w, withHesed, [text(STRANGER, 'חסד!', 'Dana')]);
+  check('"חסד": routed to hesed with the key and one message', msgCalls().length === 1 && msgCalls()[0].k === 'k123' &&
+    msgCalls()[0].payload.entry[0].changes[0].value.messages.length === 1, hesedCalls);
+  check('"חסד": hesed answers with the join button, the info bot is silent', workerSent.length === 0 && __sent.length === 1 &&
+    __sent[0].interactive.action.buttons[0].reply.id === 'h:join', [workerSent, __sent]);
+  reset();
+  await deliver(w, withHesed, [itap(STRANGER, 'h:join', 'Dana')]);
+  check('join button: volunteer stored under the profile name', tab('מתנדבים').some(r => r[0] === 'Dana' && r[1] === STRANGER && r[2] === 'כן') && workerSent.length === 0, tab('מתנדבים'));
+  reset();
+  await deliver(w, withHesed, [text(STRANGER, 'הסר')]);
+  check('"הסר": routed to hesed', tab('מתנדבים').some(r => r[1] === STRANGER && r[2] === 'לא') && workerSent.length === 0 && /הוסרת/.test(hesedText(__sent[0])), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [itap(STRANGER, 'menu')]);
+  check('an info bot button is not sent to hesed', msgCalls().length === 0 && workerSent.length === 1, [hesedCalls, workerSent]);
+
+  // 5. A coordinator: commands go to hesed, a normal question falls through to the info bot.
+  //    This also proves the Worker's WebCrypto signature of the number equals the one hesed.gs computes.
+  reset();
+  await deliver(w, withHesed, [text(COORD, 'קריאה')]);
+  check('coordinator "קריאה": hesed starts the wizard, info bot silent', workerSent.length === 0 && /מה צריך/.test(hesedText(__sent[0])), [workerSent, __sent]);
+  await deliver(w, withHesed, [text(COORD, 'ארוחה ליולדת')]);
+  await deliver(w, withHesed, [text(COORD, 'מחר ב-18:00')]);
+  await deliver(w, withHesed, [text(COORD, 'צפון')]);
+  await deliver(w, withHesed, [text(COORD, 'משפחת לוי, הדקל 5')]);
+  check('wizard free text never reaches the info bot', workerSent.length === 0, workerSent);
+  reset();
+  await deliver(w, withHesed, [itap(COORD, 'h:send')]);
+  const call = __sent.find(s => s.to === A && s.type === 'template');
+  check('send: the volunteer gets the template with a prefixed payload', call && call.template.components[1].parameters[0].payload === 'h:take:1', __sent);
+  reset();
+  await deliver(w, withHesed, [text(COORD, 'שלום')]);
+  check('coordinator hello: hesed skips, the info bot answers', msgCalls().length === 1 && __sent.length === 0 && workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), [hesedCalls, workerSent]);
+
+  // 6. The template button (type "button") reaches hesed
+  reset();
+  await deliver(w, withHesed, [tplTap(A, 'h:take:1')]);
+  check('template tap: the volunteer gets the details from hesed', workerSent.length === 0 && __sent.some(s => s.to === A && /הדקל 5/.test(hesedText(s))), [__sent, workerSent]);
+  check('template tap: the coordinator is told', __sent.some(s => s.to === COORD && /נלקחה/.test(hesedText(s))), __sent);
+
+  // 7. Two messages in one delivery are routed one by one
+  reset();
+  await deliver(w, withHesed, [text(STRANGER, 'שלום'), text(A, 'חסד')]);
+  check('mixed delivery: one to the info bot, one to hesed', workerSent.length === 1 && workerSent[0].to === STRANGER && msgCalls().length === 1 &&
+    msgCalls()[0].payload.entry[0].changes[0].value.messages[0].from === A &&
+    msgCalls()[0].payload.entry[0].changes[0].value.contacts.every(c => c.wa_id === A), [workerSent, hesedCalls]);
+
+  // 8. A failed delivery status is passed on to the hesed log; other statuses are not
+  reset();
+  await deliver(w, withHesed, [{ statuses: [{ status: 'delivered', recipient_id: A }] }]);
+  check('delivered status is not forwarded', hesedCalls.length === 0, hesedCalls);
+  await deliver(w, withHesed, [{ statuses: [{ status: 'failed', recipient_id: A, errors: [{ code: 131026 }] }] }]);
+  check('failed status reaches the hesed log', tab('יומן').some(r => r[1] === A && /131026/.test(r[3])) && workerSent.length === 0, tab('יומן').slice(-1));
+
+  // 9. Hesed is down
+  hesedDown = true; reset();
+  await deliver(w, withHesed, [tplTap(A, 'h:take:1')]);
+  check('hesed down, hesed button: the sender is told to try again', workerSent.length === 1 && /תקלה זמנית/.test(workerText(workerSent[0])), workerSent);
+  reset();
+  await deliver(w, withHesed, [text(COORD, 'שלום')]);
+  check('hesed down, coordinator question: the info bot answers', workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), workerSent);
+  w = await load(); reset();   // a fresh Worker that cannot even fetch the coordinator list
+  await deliver(w, withHesed, [text(STRANGER, 'שלום')]);
+  check('hesed down from the start: members still get the info bot', workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), workerSent);
+  hesedDown = false;
+
+  return results;
+};

@@ -2,6 +2,8 @@
 
 `worker.js` הוא Cloudflare Worker. הוא מקבל הודעות מ-WhatsApp Cloud API של מטא, עונה מתוך `data/*.json` שבאתר, ומעביר שאלה שאין לו עליה תשובה ל-Apps Script, שמשם היא נשלחת במייל לוועד.
 
+למספר יש Webhook אחד, ולכן ה-Worker הזה הוא גם הנתב: כפתורי החסד, "חסד", "הסר" והודעות של רכזים עוברים ל-Apps Script של מערך החסד (`tools/hesed/`). כל השאר נענה כאן.
+
 על מה הבוט עונה: שבת, מנייני חול, זמני היום, שיעורים, אירועים, ספר בספרייה (גם "מדף 14"), דבר התורה של השבוע, אנשי הוועד, תרומה. כל שאלה אחרת עוברת לוועד.
 
 ## הקמה
@@ -14,6 +16,7 @@
    - `PHONE_NUMBER_ID`: ממסך API Setup במטא.
    - `APP_SECRET`: App settings > Basic > App secret.
    - `FORWARD_URL`: כתובת ה-Web App של ה-Apps Script, עם `?key=` והמפתח של `makeRunKey` (אותו קישור של ההרצה מהטלפון).
+   - `HESED_URL` ו-`HESED_KEY` (רשות): מחברים את מערך החסד, ראו `tools/hesed/README.md`. בלעדיהם אין ניתוב לחסד.
 4. **Webhook במטא:** Callback URL = כתובת ה-Worker (`https://hakipa-wa.<החשבון>.workers.dev`), Verify token = אותה סיסמה > Verify and save. אחר כך ב-Webhook fields מסמנים **Subscribe** ליד `messages`.
 5. **מדיניות פרטיות:** `https://hakipabs.org/privacy.html` (App settings > Basic > Privacy policy URL).
 6. **Publish** לאפליקציה. עד אז מגיעות רק הודעות בדיקה.
