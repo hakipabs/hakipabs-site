@@ -113,12 +113,17 @@ function doGet(e) {
 /**
  * שאלה מבוט הוואטסאפ (Cloudflare Worker) שהבוט לא ידע לענות עליה: נשלחת במייל לוועד.
  * כתובת: כתובת ה-Web App עם ?key=<RUN_KEY>, אותו מפתח של ההרצה מהטלפון.
+ *
+ * לאותה כתובת, בלי ?key, מגיעות גם הודעות "אתר ..." מהבוט (עדכון האתר מוואטסאפ, tools/site-admin/site-admin.gs).
+ * שם המפתח נמצא בגוף הבקשה (k) ונבדק מול ADMIN_KEY.
  */
 function doPost(e) {
+  let d = null;
+  try { d = JSON.parse(e.postData.contents); } catch (err) { d = null; }
+  if (d && d.k !== undefined) return ContentService.createTextOutput(typeof adminPost_ === 'function' ? adminPost_(d) : 'forbidden');
   const key = PropertiesService.getScriptProperties().getProperty('RUN_KEY');
   if (!key || !e || !e.parameter || e.parameter.key !== key) return ContentService.createTextOutput('forbidden');
-  let d = {};
-  try { d = JSON.parse(e.postData.contents); } catch (err) { return ContentService.createTextOutput('bad json'); }
+  if (!d) return ContentService.createTextOutput('bad json');
   if (d.kind === 'whatsapp' && d.text) {
     const who = d.name ? `${d.name} (${d.from})` : String(d.from || '');
     sendReport_(`💬 שאלה בוואטסאפ של בית הכנסת: ${who}`, [

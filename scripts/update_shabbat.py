@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEEKLY = ROOT / "weekly"
 DATA = ROOT / "data" / "shabbat.json"
+OVERRIDES = ROOT / "data" / "overrides.json"
 TIME = r"(\d{1,2}:\d{2})"
 
 SHABBAT_LABELS = [
@@ -314,6 +315,64 @@ def sanity_checks(d):
     return warn
 
 
+# ---- Manual corrections (data/overrides.json, written by the WhatsApp admin bot: tools/site-admin) ----
+# One entry: {"field": ..., "value": ..., "sheet": <the PDF it was made for>}. It lives until the next weekly sheet.
+# field is a plain key ("weekday_mincha"), a row ("shabbat|ערבית א'", "weekday_arvit|מניין ב'") or "note" (text added to the note).
+OVERRIDE_KEYS = ("weekday_mincha", "candles", "havdala", "rabbeinu_tam", "kids_tefila")
+OVERRIDE_TIME = r"([01]?\d|2[0-3]):[0-5]\d"
+NOTE_MAX = 200
+
+
+def _slot(d, field):
+    """(read, write) for one value that may be corrected, or None when this sheet has no such row."""
+    key, _, row = field.partition("|")
+    if not row:
+        if key in OVERRIDE_KEYS or key == "note":
+            return (lambda: d.get(key) or ""), (lambda v: d.__setitem__(key, v))
+        return None
+    rows = d.get(key)
+    if not isinstance(rows, list): return None
+    if key in ("friday", "shabbat"):
+        i = next((i for i, r in enumerate(rows) if len(r) == 2 and r[0] == row), None)
+        return None if i is None else ((lambda: rows[i][1]), (lambda v: rows.__setitem__(i, [row, v])))
+    if key in ("weekday_shacharit", "weekday_arvit"):
+        r = next((r for r in rows if isinstance(r, dict) and r.get("name") == row), None)
+        return None if r is None else ((lambda: r.get("time") or ""), (lambda v: r.__setitem__("time", v)))
+    return None
+
+
+def unapply_overrides(d):
+    """Put back the sheet's own values that the previous run replaced (it kept them in d["overridden"])."""
+    for field, base in (d.pop("overridden", None) or {}).items():
+        slot = _slot(d, field)
+        if slot: slot[1](base)
+    return d
+
+
+def apply_overrides(d, overrides):
+    """Apply the corrections made for this sheet, and remember what the sheet said in d["overridden"]."""
+    base = {}
+    for o in overrides if isinstance(overrides, list) else []:
+        if not isinstance(o, dict) or not d.get("source_pdf") or o.get("sheet") != d["source_pdf"]: continue
+        field, value = str(o.get("field") or ""), re.sub(r"\s+", " ", str(o.get("value") or "")).strip()
+        slot = _slot(d, field)
+        if not slot or not value: continue
+        if field == "note":
+            if len(value) > NOTE_MAX: continue
+        elif not re.fullmatch(OVERRIDE_TIME, value): continue
+        base.setdefault(field, slot[0]())
+        slot[1](" · ".join(x for x in (base[field], value) if x) if field == "note" else value)
+    if base: d["overridden"] = base
+    return d
+
+
+def read_overrides():
+    try:
+        return json.loads(OVERRIDES.read_text(encoding="utf-8")) if OVERRIDES.exists() else []
+    except Exception as e:
+        print(f"overrides.json not read: {e}"); return []
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -330,10 +389,11 @@ def main():
         found.update(shabbat_times(pdf))
     except Exception as e:
         print(f"weekday minyanim not read: {e}")
-    old = json.loads(DATA.read_text(encoding="utf-8")) if DATA.exists() else {}
+    old = unapply_overrides(json.loads(DATA.read_text(encoding="utf-8")) if DATA.exists() else {})
     found["checks"] = sanity_checks({**old, **found})
     if found["checks"]: print("CHECKS: " + " | ".join(found["checks"]))
-    new = {**old, **found, "source_pdf": pdf.name}
+    new = apply_overrides({**old, **found, "source_pdf": pdf.name}, read_overrides())
+    if new.get("overridden"): print("OVERRIDES: " + ", ".join(new["overridden"]))
     DATA.write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     shutil.copyfile(pdf, WEEKLY / "latest.pdf")
     missing = [k for k in ("parasha", "candles", "havdala", "friday") if k not in found]

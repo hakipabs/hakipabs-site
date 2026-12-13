@@ -4,6 +4,7 @@
 //
 // למספר יש Webhook אחד, ולכן ה-Worker הזה הוא גם הנתב: מה ששייך למערך החסד עובר ל-Apps Script
 // של החסד (tools/hesed/hesed.gs), שעונה "handled" (טיפלתי) או "skip" (לא שלי). כל השאר נענה כאן.
+// באותה שיטה, הודעה שמתחילה ב"אתר" עוברת לעדכון האתר (tools/site-admin/site-admin.gs), שבודק שם מי השולח.
 //
 // סודות (Workers > Settings > Variables and Secrets):
 //   VERIFY_TOKEN     סיסמה שממציאים; אותה מקלידים ב-Verify token במסך ה-Webhooks של מטא
@@ -13,6 +14,8 @@
 //   FORWARD_URL      (רשות) כתובת ה-Web App של ה-Apps Script עם ?key=... : שאלות לא מוכרות נשלחות משם במייל לוועד
 //   HESED_URL        (רשות) כתובת ה-Web App של מערך החסד (מסתיימת ב-/exec). בלי הסוד הזה אין ניתוב לחסד בכלל
 //   HESED_KEY        הערך של FORWARD_KEY מה-Script properties של מערך החסד
+//   ADMIN_KEY        (רשות) הערך של ADMIN_KEY מה-Script properties של פרויקט המיילים. בלי הסוד הזה אין עדכון אתר מוואטסאפ
+//   ADMIN_URL        (רשות) כתובת ה-Web App של פרויקט המיילים. ברירת מחדל: FORWARD_URL בלי ה-?key
 // משתנה רגיל (לא סוד): GRAPH_VERSION, ברירת מחדל v23.0
 
 const SITE = 'https://hakipabs.org';
@@ -62,6 +65,7 @@ async function handleUpdate_(body, env) {
     for (const m of v.messages || []) {
       if (m.type === 'reaction') continue;   // אימוג'י על הודעה של הבוט: לא עונים
       if (await seen_(m.id)) continue;   // מטא לפעמים שולחת את אותה הודעה פעמיים
+      if (env.ADMIN_KEY && await adminTook_(env, v, m)) continue;   // עדכון האתר טיפל בהודעה
       if (env.HESED_URL && await hesedTook_(env, v, m)) continue;   // מערך החסד טיפל בהודעה
       const tap = m.type === 'interactive' ? ((m.interactive || {}).list_reply || (m.interactive || {}).button_reply || {}) : null;
       const text = m.type === 'text' ? (m.text || {}).body || ''
@@ -77,6 +81,39 @@ async function handleUpdate_(body, env) {
   }
 }
 
+// ---------- מודולים מאחורי ה-Worker: Apps Script שעונה "handled" או "skip" ----------
+
+const tapId_ = m => String(m.type === 'interactive' ? (((m.interactive || {}).button_reply || (m.interactive || {}).list_reply || {}).id || '')
+  : m.type === 'button' ? ((m.button || {}).payload || '') : '');
+const onlyThis_ = (v, m) => ({ payload: { entry: [{ changes: [{ value: { contacts: (v.contacts || []).filter(c => c.wa_id === m.from), messages: [m] } }] }] } });
+
+async function moduleCall_(name, url, key, body, timeoutMs) {
+  try {
+    // Apps Script מריץ את doPost ועונה בהפניה (302); fetch עוקב אחריה ומקבל את התשובה
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(Object.assign({ k: key || '' }, body)), signal: AbortSignal.timeout(timeoutMs || 20000) });
+    const t = (await r.text()).trim();
+    if (t !== 'handled' && t !== 'skip' && !body.op) console.log(name + ' answered', r.status, t.slice(0, 200));
+    return t;
+  } catch (e) { console.log(name + ' call failed', e && e.message || e); return ''; }
+}
+
+// ---------- עדכון האתר מוואטסאפ ----------
+
+const ADMIN_TEXT_ = /^אתר([\s:,]|$)/;   // כל פקודה מתחילה במילה "אתר", כך ששאלה רגילה לא נקראת כשינוי באתר
+
+/** true = עדכון האתר טיפל בהודעה (או שהיא שלו ונכשלה). מי רשאי לשנות נבדק ב-Apps Script; מי שלא, מקבל שם "skip" ובוט המידע עונה. */
+async function adminTook_(env, v, m) {
+  const url = env.ADMIN_URL || String(env.FORWARD_URL || '').split('?')[0];
+  if (!url) return false;
+  if (!tapId_(m).startsWith('a:') && !(m.type === 'text' && ADMIN_TEXT_.test(String((m.text || {}).body || '').trim()))) return false;
+  const res = await moduleCall_('admin', url, env.ADMIN_KEY, onlyThis_(v, m));
+  if (res === 'handled') return true;
+  if (res === 'skip') return false;
+  await send_(env, m.from, { kind: 'plain', text: 'תקלה זמנית בעדכון האתר. נסו שוב בעוד דקה.' });
+  return true;
+}
+
 // ---------- מערך החסד: ניתוב ל-Apps Script נפרד ----------
 
 const HESED_TEXT_ = /^(חסד|הסר|הסרה)( |$)/;   // אחרי norm(): "חסד", "חסד הצטרפות דוד", "הסר"
@@ -85,29 +122,17 @@ let hesedRoles_ = { at: 0, set: null };
 
 /** true = החסד טיפל בהודעה (או שהיא שלו ונכשלה, והשולח קיבל הודעת תקלה). false = בוט המידע עונה כרגיל. */
 async function hesedTook_(env, v, m) {
-  const tap = m.type === 'interactive' ? (((m.interactive || {}).button_reply || (m.interactive || {}).list_reply || {}).id || '')
-    : m.type === 'button' ? ((m.button || {}).payload || '') : '';
-  const direct = String(tap).startsWith('h:') || (m.type === 'text' && HESED_TEXT_.test(norm((m.text || {}).body)));
+  const direct = tapId_(m).startsWith('h:') || (m.type === 'text' && HESED_TEXT_.test(norm((m.text || {}).body)));
   // הודעה רגילה עוברת לחסד רק אם השולח רכז/ת (ייתכן שהוא באמצע פתיחת קריאה). חבר קהילה רגיל לא מחכה ל-Apps Script
   if (!direct && !(await hesedCoordinators_(env)).has(await hmacHex_(env.HESED_KEY || '', String(m.from)))) return false;
-  const res = await hesedCall_(env, { payload: { entry: [{ changes: [{ value: {
-    contacts: (v.contacts || []).filter(c => c.wa_id === m.from), messages: [m] } }] }] } });
+  const res = await hesedCall_(env, onlyThis_(v, m));
   if (res === 'handled') return true;
   if (res === 'skip' || !direct) return false;   // "לא שלי", או רכז כשהחסד לא זמין: בוט המידע עונה
   await send_(env, m.from, { kind: 'plain', text: 'תקלה זמנית במערך החסד. נסו שוב בעוד דקה.' });
   return true;
 }
 
-async function hesedCall_(env, body, timeoutMs) {
-  try {
-    // Apps Script מריץ את doPost ועונה בהפניה (302); fetch עוקב אחריה ומקבל את התשובה
-    const r = await fetch(env.HESED_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(Object.assign({ k: env.HESED_KEY || '' }, body)), signal: AbortSignal.timeout(timeoutMs || 20000) });
-    const t = (await r.text()).trim();
-    if (t !== 'handled' && t !== 'skip' && !body.op) console.log('hesed answered', r.status, t.slice(0, 200));
-    return t;
-  } catch (e) { console.log('hesed call failed', e && e.message || e); return ''; }
-}
+const hesedCall_ = (env, body, timeoutMs) => moduleCall_('hesed', env.HESED_URL, env.HESED_KEY, body, timeoutMs);
 
 // רשימת הרכזים מגיעה כחתימות (HMAC) של המספרים, לא כמספרים, ונשמרת בזיכרון לשתי דקות.
 // רענון שנכשל משאיר את הרשימה האחרונה (ניסיון חוזר אחרי דקה), כדי שרכז באמצע פתיחת קריאה לא ייפול לבוט המידע

@@ -4,7 +4,13 @@ on:
   push:
     paths:
       - "weekly/*.pdf"
+      - "data/overrides.json"   # a small correction from the WhatsApp admin bot (tools/site-admin)
   workflow_dispatch:
+
+# One run at a time, each on the newest main: two changes in a row must not push over each other.
+concurrency:
+  group: weekly-sheet
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -15,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
