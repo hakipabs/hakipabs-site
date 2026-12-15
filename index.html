@@ -208,6 +208,7 @@ nav .sub:hover ul.sub-list,nav .sub.open ul.sub-list,nav .sub:focus-within ul.su
 @media (prefers-reduced-motion:reduce){.ticker .track{animation:none}.ticker .viewport{white-space:normal;mask-image:none;-webkit-mask-image:none}.ticker .copy:last-child{display:none}}
 .holidays{padding:40px 0 0}
 .hol-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px}
+.avel-grid{grid-template-columns:repeat(auto-fit,minmax(280px,720px))}
 .hol{display:block;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow);text-decoration:none;color:inherit}
 .hol img{display:block;width:100%;height:auto;border-bottom:1px solid var(--line)}
 .hol .cap{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px}
@@ -419,6 +420,13 @@ footer a{color:var(--navy)}
   <div class="ticker" id="gr-mazal" hidden><strong>מזל טוב!</strong><div class="viewport"><div class="track"><span class="copy"></span><span class="copy"></span></div></div></div>
   <div class="ticker nichum" id="gr-nichum" hidden><strong>כוס תנחומים</strong><div class="viewport"><div class="track"><span class="copy"></span><span class="copy"></span></div></div></div>
 </div>
+
+<section id="avel" class="holidays" hidden>
+  <div class="wrap">
+    <span class="eyebrow">הודעות אבל</span>
+    <div id="avel-list" class="hol-grid avel-grid"></div>
+  </div>
+</section>
 
 <section id="holidays" class="holidays" hidden>
   <div class="wrap">
@@ -866,11 +874,10 @@ fetch('data/holidays.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(
     if(e.until){const u=new Date(e.until+'T00:00:00'); return !isNaN(u)&&u>=today;}
     return (today-a)/864e5<=days;});
   if(!live.length) return;
-  const wrap=document.getElementById('holidays-list');
-  live.forEach(e=>{const a=document.createElement('a'); a.className='hol'; a.href=e.pdf; a.target='_blank'; a.rel='noopener';
+  live.forEach(e=>{const sec=e.kind==='avel'?'avel':'holidays';   // מודעת אבל: אזור נפרד, עד סוף השבעה
+    const wrap=document.getElementById(sec+'-list'); document.getElementById(sec).hidden=false; const a=document.createElement('a'); a.className='hol'; a.href=e.pdf; a.target='_blank'; a.rel='noopener';
     const img=document.createElement('img'); img.src=e.image; img.alt=e.title||''; img.loading='lazy'; a.append(img);
     const cap=document.createElement('div'); cap.className='cap'; const t=document.createElement('strong'); t.textContent=e.title||'לוח זמנים'; const sp=document.createElement('span'); sp.textContent='פתיחה כ-PDF'; cap.append(t,sp); a.append(cap); wrap.append(a);});
-  document.getElementById('holidays').hidden=false;
 }).catch(()=>{});
 </script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "07d95a4b7bbb4b21aa67c3de7fd0d09a"}'></script><!-- End Cloudflare Web Analytics -->

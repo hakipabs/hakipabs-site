@@ -6,9 +6,12 @@ An entry is shown on the site for `show_days` days after it was added (default 4
 entry carries an explicit "until": "YYYY-MM-DD". Deleting the PDF removes the entry.
 The title comes from the file name (which the mail script derives from the email subject);
 a title already present in holidays.json is kept, so it can be corrected by hand.
+
+A death notice arrives the same way (any PDF that is not the weekly sheet). It is recognised by its title,
+marked "kind": "avel", shown in its own section and taken down after the shiva (added + 6 days).
 """
 import json, re, subprocess, sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +19,8 @@ HOL = ROOT / "holidays"
 DATA = ROOT / "data" / "holidays.json"
 SHOW_DAYS = 45
 WIDTH_PX = 1400
+AVEL = re.compile(r"ברוך דיי?ן ה?אמת|ה?מודעת אבל|הודעת אבל|הודעה על פטירת|הלווי?ית|ה?לוויה")
+SHIVA_DAYS = 6          # the notice goes up on the day of the funeral; the shiva ends on the morning of the 7th day
 
 
 def added_on(p):
@@ -50,12 +55,19 @@ def main():
             page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).save(str(img), jpg_quality=82)
             print(f"rendered {img.name}")
         prev = old.get(f"holidays/{pdf.name}", {})
+        title = prev.get("title") or title_for(pdf.stem)
+        added = prev.get("added") or added_on(pdf)
+        until = prev.get("until", "")
+        kind = prev.get("kind") or ("avel" if AVEL.search(title) else "")
+        if kind == "avel" and not until:
+            until = (date.fromisoformat(added) + timedelta(days=SHIVA_DAYS)).isoformat()
         items.append({
-            "title": prev.get("title") or title_for(pdf.stem),
+            "title": title,
             "pdf": f"holidays/{pdf.name}",
             "image": f"holidays/{img.name}",
-            "added": prev.get("added") or added_on(pdf),
-            "until": prev.get("until", ""),
+            "added": added,
+            "until": until,
+            **({"kind": kind} if kind else {}),
         })
     keep = {Path(e["image"]).name for e in items}
     for stray in list(HOL.glob("*.jpg")) + list(HOL.glob("*.png")):

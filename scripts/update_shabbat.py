@@ -49,6 +49,7 @@ def block_after(norm, header_re):
             items.append(re.sub(r"\s+", " ", t.lstrip("* ").strip(" .")).replace(" ב ת ", " בת ") + ".")
         elif any(t.startswith(c) for c in CLOSERS):
             closing = re.sub(r"(?<!\S)ש (?=\S)", "ש", re.sub(r"\s+", " ", t)).strip()   # "ש יגדל" -> "שיגדל"
+            closing = re.sub(r"(?<=[א-ת]) (ים|ות)(?![א-ת])", r"\1", closing)   # "ההור ים" -> "ההורים"
             after_closing = True
         elif items and not after_closing:
             items[-1] = (items[-1].rstrip(".") + " " + t.strip(" .")).strip() + "."
