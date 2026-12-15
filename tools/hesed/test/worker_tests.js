@@ -131,6 +131,15 @@ window.runWorkerTests = async function (workerSource) {
   check('template tap: the volunteer gets the details from hesed', workerSent.length === 0 && __sent.some(s => s.to === A && /הדקל 5/.test(hesedText(s))), [__sent, workerSent]);
   check('template tap: the coordinator is told', __sent.some(s => s.to === COORD && /נלקחה/.test(hesedText(s))), __sent);
 
+  // 6b. The volunteer's "done" button and the "חסד בוצע" text reach hesed; the coordinator is told
+  reset();
+  await deliver(w, withHesed, [itap(A, 'h:done:1')]);
+  check('done tap: goes to hesed, the info bot stays quiet', workerSent.length === 0 && __sent.some(s => s.to === A && /עדכנתי את הרכז/.test(hesedText(s))), [__sent, workerSent]);
+  check('done tap: the coordinator is told', __sent.some(s => s.to === COORD && /קריאה 1 .*בוצעה/.test(hesedText(s))), __sent);
+  reset();
+  await deliver(w, withHesed, [text(A, 'חסד בוצע 1')]);
+  check('"חסד בוצע 1" as text is hesed\'s too', workerSent.length === 0 && __sent.some(s => s.to === A && /כבר דיווחת/.test(hesedText(s))), [__sent, workerSent]);
+
   // 7. Two messages in one delivery are routed one by one
   reset();
   await deliver(w, withHesed, [text(STRANGER, 'שלום'), text(A, 'חסד')]);

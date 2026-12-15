@@ -17,6 +17,7 @@
  * הזרימה:
  *   רכז כותב "קריאה" -> הבוט שואל מה, מתי, איזה אזור ופרטים -> אישור -> תבנית hesed_call לכל המתנדבים הפעילים
  *   מתנדב לוחץ "אני לוקח/ת" -> הראשון מקבל את הפרטים, השאר "כבר נלקח" -> הרכז מקבל עדכון
+ *   בסיום המתנדב לוחץ "סיימתי" (או כותב "חסד בוצע 12") -> הקריאה מסומנת "בוצעה" והרכז מקבל עדכון
  *   מתנדבים נרשמים בעצמם: כותבים "חסד" ולוחצים "להצטרף כמתנדב/ת". להסרה: "הסר"
  *   ("הצטרפות" לבדה שייכת לבוט המידע: קבוצות הוואטסאפ והמייל)
  */
@@ -26,6 +27,7 @@ const HESED = {
   lang: 'he',
   tplCall: 'hesed_call',
   tplClaimed: 'hesed_claimed',
+  tplDone: 'hesed_done',      // עדכון לרכז/ת שהקריאה בוצעה, כשהוא/היא מחוץ לחלון 24 השעות
   sheetTitle: 'מערך החסד · בית הכנסת הכיפה (פרטי, לרכזים ולוועד)',
   maxParam: 120,              // אורך מקסימלי לכל משתנה בתבנית
   maxDetails: 500,
@@ -35,10 +37,11 @@ const HESED = {
 const TABS_ = {
   coord: ['רכזים', ['שם', 'טלפון']],
   vol: ['מתנדבים', ['שם', 'טלפון', 'פעיל', 'הצטרף', 'עודכן']],
-  calls: ['קריאות', ['מספר', 'נפתחה', 'רכז', 'סוג', 'מועד', 'אזור', 'פרטים', 'סטטוס', 'נשלחה ל', 'לקח/ה', 'טלפון', 'נלקחה']],
+  calls: ['קריאות', ['מספר', 'נפתחה', 'רכז', 'סוג', 'מועד', 'אזור', 'פרטים', 'סטטוס', 'נשלחה ל', 'לקח/ה', 'טלפון', 'נלקחה', 'בוצעה']],
   log: ['יומן', ['זמן', 'טלפון', 'אירוע', 'פרטים']],
 };
-const ST_ = { open: 'פתוחה', taken: 'נלקחה', cancelled: 'בוטלה' };
+const ST_ = { open: 'פתוחה', taken: 'נלקחה', done: 'בוצעה', cancelled: 'בוטלה' };
+const DONE_RE_ = /^(בוצע|בוצעה|סיימתי|סיום)(\s+(\d+))?$/;   // אחרי המילה "חסד": "חסד בוצע 12"
 const ACT_ = 'h:';                                    // קידומת לכל מזהה כפתור של החסד; לפיה ה-Worker מנתב לכאן
 const HESED_RE_ = /^חסד(\s+|$)/;                      // "חסד", "חסד הצטרפות דוד לוי"
 const JOIN_RE_ = /^(הצטרפות|הצטרף|הצטרפי|להצטרף|הרשמה|join)(\s|$)/;
@@ -148,6 +151,8 @@ function handleVolunteerText_(from, text, profileName, coord) {
   const rest = text.trim().replace(/^\S+\s*/, '');      // מה שאחרי המילה "חסד"
   if (JOIN_RE_.test(norm_(rest))) { join_(from, rest.trim().replace(/^\S+\s*/, ''), profileName); return true; }
   if (LEAVE_RE_.test(norm_(rest))) { leave_(from); return true; }
+  const dm = norm_(rest).match(DONE_RE_);
+  if (dm) { doneCall_(from, dm[3] || ''); return true; }
   const vol = findVolunteer_(from);
   const head = coord ? coordHelp_() + '\n\n' : '';
   if (vol && vol.active) {
@@ -187,6 +192,7 @@ function takeCall_(from, id, profileName) {
     if (!vol || !vol.active) outcome = 'not-volunteer';
     else if (!call) outcome = 'missing';
     else if (call.status === ST_.cancelled) outcome = 'cancelled';
+    else if (call.status === ST_.done) outcome = call.takerPhone === from ? 'finished' : 'taken';
     else if (call.status === ST_.taken) outcome = call.takerPhone === from ? 'mine' : 'taken';
     else { setCallTaken_(call, vol); outcome = 'won'; }
   } finally {
@@ -197,17 +203,57 @@ function takeCall_(from, id, profileName) {
     case 'missing': return reply_(from, 'לא מצאתי את הקריאה הזו.');
     case 'cancelled': return reply_(from, 'הקריאה הזו בוטלה. תודה על הנכונות!');
     case 'mine': return reply_(from, 'הקריאה כבר שלך 🙂 הפרטים בהודעה הקודמת.');
+    case 'finished': return reply_(from, 'הקריאה הזו כבר דווחה כבוצעה. תודה רבה!');
     case 'taken': return reply_(from, 'כבר נלקח, תודה רבה! נעדכן בקריאה הבאה.');
   }
   log_(from, `לקח/ה קריאה ${call.id}`, vol.name);
   const coord = findCoordinator_(call.coord) || { name: 'הרכז/ת', phone: call.coord };
-  reply_(from, `תודה ${firstName_(vol.name)}! הקריאה שלך ✅\n\n${call.type}\nמועד: ${call.when}\n\n` +
-    `*הפרטים:*\n${call.details}\n\nאם משהו משתנה: ${coord.name}, ${disp_(coord.phone)}`);
+  const details = `תודה ${firstName_(vol.name)}! הקריאה שלך ✅\n\n${call.type}\nמועד: ${call.when}\n\n` +
+    `*הפרטים:*\n${call.details}\n\nאם משהו משתנה: ${coord.name}, ${disp_(coord.phone)}`;
+  const r = buttons_(from, details + '\n\nבסיום, לחיצה על "סיימתי" מעדכנת את הרכז/ת.', [[ACT_ + 'done:' + call.id, 'סיימתי']]);
+  if (!r.ok) reply_(from, details + `\n\nבסיום כתבו: חסד בוצע ${call.id}`);   // הפרטים חייבים להגיע גם אם הכפתור נכשל
   notifyCoordinator_(call, vol);
 }
 
+/** המתנדב/ת מדווח/ת שהקריאה בוצעה. id ריק = הקריאה היחידה שלקח/ה ועוד לא דווחה. */
+function doneCall_(from, id) {
+  let call, outcome, mine = [];
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (!id) {
+      mine = rows_('calls').map(callFromRow_).filter(c => c.takerPhone === from && c.status === ST_.taken);
+      if (mine.length === 1) id = mine[0].id;
+    }
+    call = id ? getCall_(id) : null;
+    if (!id) outcome = mine.length ? 'which' : 'none';
+    else if (!call) outcome = 'missing';
+    else if (call.takerPhone !== from) outcome = 'not-mine';
+    else if (call.status === ST_.cancelled) outcome = 'cancelled';
+    else if (call.status === ST_.done) outcome = 'already';
+    else { setCallDone_(call); outcome = 'done'; }
+  } finally {
+    lock.releaseLock();
+  }
+  switch (outcome) {
+    case 'none': return reply_(from, 'אין קריאה פתוחה על שמך.');
+    case 'which': return reply_(from, 'יש כמה קריאות על שמך. על איזו מדובר?\n' + mine.map(c => `• ${c.id} · ${c.type} · ${c.when}`).join('\n') + `\nלמשל: חסד בוצע ${mine[0].id}`);
+    case 'missing': return reply_(from, 'לא מצאתי את הקריאה הזו.');
+    case 'not-mine': return reply_(from, 'רק מי שלקח/ה את הקריאה יכול/ה לדווח שהיא בוצעה.');
+    case 'cancelled': return reply_(from, 'הקריאה הזו בוטלה, אין צורך לדווח. תודה!');
+    case 'already': return reply_(from, 'כבר דיווחת על הקריאה הזו. תודה רבה!');
+  }
+  log_(from, `קריאה ${call.id} בוצעה`, call.takerName);
+  reply_(from, 'תודה רבה! עדכנתי את הרכז/ת שהקריאה בוצעה 🙏');
+  const r = reply_(call.coord, `קריאה ${call.id} (${call.type}) בוצעה ✅\nדיווח/ה: ${call.takerName}.`);
+  if (r.ok) return;
+  // מחוץ לחלון 24 השעות: רק תבנית מאושרת עוברת. אם גם היא נכשלת (למשל עוד לא אושרה), נשאר רישום ביומן
+  const t = waSend_(call.coord, template_(HESED.tplDone, [call.type, call.takerName]));
+  if (!t.ok) log_(call.coord, `העדכון על סיום קריאה ${call.id} לא נשלח לרכז/ת`, `${t.code} ${t.err}`);
+}
+
 function notifyCoordinator_(call, vol) {
-  const text = `קריאה ${call.id} (${call.type}) נלקחה ✅\nעל ידי ${vol.name}, טלפון ${disp_(vol.phone)}. הפרטים נשלחו אליו/ה בלבד.`;
+  const text = `קריאה ${call.id} (${call.type}) נלקחה ✅\nעל ידי ${vol.name}, טלפון ${disp_(vol.phone)}. הפרטים נשלחו אליו/ה בלבד.\nאעדכן כאן כשיגיע דיווח על סיום.`;
   const r = buttons_(call.coord, text, [[ACT_ + 'ack:' + call.id, 'קיבלתי'], [ACT_ + 'cancel:' + call.id, 'לבטל את הקריאה']]);
   if (r.ok) return;
   // מחוץ לחלון 24 השעות (שגיאה 131047) או כל כשל אחר: התבנית המאושרת עוברת תמיד
@@ -313,12 +359,14 @@ function cancelCall_(from, id) {
     call = getCall_(id);
     if (!call) outcome = 'missing';
     else if (call.status === ST_.cancelled) outcome = 'already';
+    else if (call.status === ST_.done) outcome = 'finished';
     else { setCallStatus_(call, ST_.cancelled); outcome = 'done'; }
   } finally {
     lock.releaseLock();
   }
   if (outcome === 'missing') return reply_(from, `לא מצאתי קריאה ${id}.`);
   if (outcome === 'already') return reply_(from, `קריאה ${id} כבר בוטלה.`);
+  if (outcome === 'finished') return reply_(from, `קריאה ${id} כבר בוצעה, אין מה לבטל.`);
   log_(from, `קריאה ${id} בוטלה`, '');
   if (call.takerPhone) {
     const r = reply_(call.takerPhone, `קריאה ${id} (${call.type}) בוטלה על ידי הרכז/ת. תודה על הנכונות!`);
@@ -355,6 +403,7 @@ function handleAction_(from, action, profileName) {
     case 'send': return sendCall_(from);
     case 'abort': clearState_(from); return reply_(from, 'בוטל. לא נשלח כלום.');
     case 'take': return takeCall_(from, id, profileName);
+    case 'done': return doneCall_(from, id);
     case 'pass': return reply_(from, 'אין בעיה, תודה!');
     case 'ack': return reply_(from, '👍');
     case 'cancel': return findCoordinator_(from) ? cancelCall_(from, id) : undefined;
@@ -414,6 +463,13 @@ function setCallTaken_(call, vol) {
   const sh = tab_('calls');
   sh.getRange(call.row, 8).setValue(ST_.taken);
   sh.getRange(call.row, 10, 1, 3).setValues([[vol.name, vol.phone, new Date()]]);
+}
+
+function setCallDone_(call) {
+  const sh = tab_('calls');
+  if (!sh.getRange(1, 13).getValue()) sh.getRange(1, 13).setValue('בוצעה');   // גיליון שנוצר לפני שהייתה העמודה הזו
+  sh.getRange(call.row, 8).setValue(ST_.done);
+  sh.getRange(call.row, 13).setValue(new Date());
 }
 
 function log_(phone, event, details) {

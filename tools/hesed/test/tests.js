@@ -163,6 +163,69 @@ window.runTests = function () {
   check('partial failure reported', /נשלחה ל-1 מתנדבים \(1 לא נשלחו/.test(lastText(COORD)), lastText(COORD));
   check('failure logged', tab('יומן').some(r => /לא נשלחה/.test(r[2]) && r[1] === B), tab('יומן'));
 
+  // 11b. The volunteer reports that the call is done; the coordinator is told
+  tab('קריאות')[0].length = 12;                        // a sheet created before the "בוצעה" column existed
+  reset(); tap(A, 'h:take:4');
+  check('the details come with a "done" button', last(A).type === 'interactive' && btnIds(A).join() === 'h:done:4' && last(A).interactive.action.buttons[0].reply.title === 'סיימתי'
+    && /הקריאה שלך/.test(lastText(A)) && /פרטים/.test(lastText(A)), last(A));
+  check('the coordinator is told a report will follow', /נלקחה/.test(lastText(COORD)) && /אעדכן כאן כשיגיע דיווח על סיום/.test(lastText(COORD)), lastText(COORD));
+  reset(); itap(B, 'h:done:4');
+  check('someone else cannot report it', /רק מי שלקח/.test(lastText(B)) && tab('קריאות')[4][7] === 'נלקחה' && sentTo(COORD).length === 0, [lastText(B), tab('קריאות')[4]]);
+  reset();
+  check('the done tap is handled', itap(A, 'h:done:4') === 'handled');
+  check('the volunteer is thanked', /עדכנתי את הרכז\/ת שהקריאה בוצעה/.test(lastText(A)), lastText(A));
+  check('the coordinator is told who finished', sentTo(COORD).length === 1 && /קריאה 4 \(שורה שנייה רווחים\) בוצעה ✅/.test(lastText(COORD)) && /דיווח\/ה: Yossi\./.test(lastText(COORD)), lastText(COORD));
+  check('the call is marked done, with a time', tab('קריאות')[4][7] === 'בוצעה' && tab('קריאות')[4][12] instanceof Date, tab('קריאות')[4]);
+  check('an older sheet gets the column header', tab('קריאות')[0][12] === 'בוצעה', tab('קריאות')[0]);
+  check('the report is logged', tab('יומן').some(r => r[2] === 'קריאה 4 בוצעה' && r[1] === A), tab('יומן'));
+  reset(); itap(A, 'h:done:4');
+  check('a second report changes nothing', /כבר דיווחת/.test(lastText(A)) && sentTo(COORD).length === 0, __sent);
+  reset(); tap(A, 'h:take:4');
+  check('a done call is not taken again by its volunteer', /כבר דווחה כבוצעה/.test(lastText(A)) && tab('קריאות')[4][7] === 'בוצעה' && sentTo(COORD).length === 0, lastText(A));
+  tap(B, 'h:take:4');
+  check('nor by someone else', /כבר נלקח/.test(lastText(B)) && tab('קריאות')[4][9] === 'Yossi' && tab('קריאות')[4][7] === 'בוצעה', tab('קריאות')[4]);
+  reset(); text(COORD, 'ביטול 4');
+  check('a done call cannot be cancelled', /כבר בוצעה, אין מה לבטל/.test(lastText(COORD)) && tab('קריאות')[4][7] === 'בוצעה' && sentTo(A).length === 0, lastText(COORD));
+  text(COORD, 'קריאות');
+  check('the list shows it as done', /• 4 · [^•]* · בוצעה \(Yossi\)/.test(lastText(COORD)), lastText(COORD));
+  reset(); itap(A, 'h:done:3');
+  check('a cancelled call needs no report', /בוטלה, אין צורך לדווח/.test(lastText(A)) && tab('קריאות')[3][7] === 'בוטלה', lastText(A));
+  itap(A, 'h:done:99');
+  check('a call that does not exist', /לא מצאתי/.test(lastText(A)), lastText(A));
+  itap(STRANGER, 'h:done:1');
+  check('a stranger cannot report a call', /רק מי שלקח/.test(lastText(STRANGER)) && tab('קריאות')[1][7] === 'נלקחה', lastText(STRANGER));
+
+  // by text, for a call taken before the button existed
+  reset();
+  check('"חסד בוצע" reports my one open call', text(A, 'חסד בוצע') === 'handled' && /עדכנתי את הרכז/.test(lastText(A)) && tab('קריאות')[1][7] === 'בוצעה' && /קריאה 1 \(ארוחה ליולדת\) בוצעה/.test(lastText(COORD)), [lastText(A), lastText(COORD)]);
+  text(A, 'חסד סיימתי');
+  check('nothing left to report', /אין קריאה פתוחה על שמך/.test(lastText(A)), lastText(A));
+  text(COORD, 'ו, ז, ח, ט'); itap(COORD, 'h:send'); tap(B, 'h:take:5'); tap(B, 'h:take:6');
+  reset(); text(B, 'חסד בוצע');
+  check('two open calls: asks which', /על איזו מדובר/.test(lastText(B)) && /• 5 · /.test(lastText(B)) && /• 6 · /.test(lastText(B)) && /חסד בוצע 5/.test(lastText(B)) && tab('קריאות')[5][7] === 'נלקחה', lastText(B));
+  text(B, 'חסד בוצע 6');
+  check('"חסד בוצע 6" reports that one only', tab('קריאות')[6][7] === 'בוצעה' && tab('קריאות')[5][7] === 'נלקחה' && /קריאה 6 /.test(lastText(COORD)), [tab('קריאות')[5], tab('קריאות')[6]]);
+
+  // the coordinator has not written for more than a day: only an approved template gets through
+  reset(); __failFor[COORD + ':text'] = 131047;
+  itap(B, 'h:done:5');
+  const dn = last(COORD);
+  check('done falls back to the template', dn.type === 'template' && dn.template.name === 'hesed_done' && dn.template.components.length === 1
+    && JSON.stringify(dn.template.components[0].parameters.map(p => p.text)) === JSON.stringify(['א', 'דוד לוי']), dn);
+  check('the volunteer is thanked all the same', /עדכנתי את הרכז/.test(lastText(B)) && tab('קריאות')[5][7] === 'בוצעה', lastText(B));
+  text(COORD, 'י, כ, ל, מ'); itap(COORD, 'h:send'); tap(A, 'h:take:7');
+  reset(); __failFor[COORD] = 132001;
+  itap(A, 'h:done:7');
+  delete __failFor[COORD]; delete __failFor[COORD + ':text'];
+  check('template not approved yet: the call is still done, and the miss is logged', tab('קריאות')[7][7] === 'בוצעה' && /עדכנתי/.test(lastText(A))
+    && tab('יומן').some(r => /העדכון על סיום קריאה 7 לא נשלח/.test(r[2]) && /132001/.test(r[3])), tab('יומן').slice(-3));
+
+  // the "done" button cannot be sent: the details still arrive, with the text way to report
+  text(COORD, 'נ, ס, ע, פ'); itap(COORD, 'h:send');
+  reset(); __failFor[A + ':interactive'] = 131000;
+  tap(A, 'h:take:8'); delete __failFor[A + ':interactive'];
+  check('details arrive as plain text when the button fails', last(A).type === 'text' && /הקריאה שלך/.test(lastText(A)) && /חסד בוצע 8/.test(lastText(A)), last(A));
+
   // 12. Phone normalisation
   check('phoneKey 050-', phoneKey_('050-1234567') === '972501234567');
   check('phoneKey sheet number', phoneKey_(501234567) === '972501234567');
