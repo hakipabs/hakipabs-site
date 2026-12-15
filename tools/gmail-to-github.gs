@@ -528,8 +528,8 @@ function slug_(s) {
   return (s || '').replace(/^[\s\-:]+/, '').replace(/[\\\/:*?"<>|#%']/g, '').replace(/\s+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
 }
 
-/** אירוע: מעלה את הפוסטר ומוסיף רשומה ל-data/events.json. מחזיר את הרשומה. */
-function addEvent_(token, subj, body, mailDate, img) {
+/** מה ייכנס לאתר מאירוע: כותרת, תאריך, מתי, טקסט ושם קובץ הפוסטר. לא נוגע בגיטהאב (משמש גם את מסך האישור בוואטסאפ). */
+function eventDraft_(subj, body, mailDate, contentType) {
   const byKeyword = !subj.startsWith(CONFIG.eventPrefix);
   let rest = (byKeyword ? subj : subj.slice(CONFIG.eventPrefix.length)).replace(/^[\s:\-]+/, '').trim();
   // תאריך בנושא: 17.10 / 17/10 / 17.10.2026 / 2026-10-17
@@ -560,10 +560,16 @@ function addEvent_(token, subj, body, mailDate, img) {
   let text = more.join(' ');
   if (subjRest && text.startsWith(subjRest)) text = text.slice(subjRest.length).trim();   // "מחר באורייתא הרב..." -> "הרב..."
   text = text.slice(0, 400);
-  const ext = img.getContentType().includes('png') ? 'png' : img.getContentType().includes('webp') ? 'webp' : 'jpg';
+  const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
   const dateStr = Utilities.formatDate(date, 'Asia/Jerusalem', 'yyyy-MM-dd');
   const poster = `${CONFIG.eventsFolder}/${slug_(title) || 'event'}-${dateStr}.${ext}`;
-  uploadToGitHub_(token, poster, img.getBytes(), `Event poster from email: ${subj}`);
+  return { byKeyword, title, dateStr, when, text, poster };
+}
+
+/** אירוע: מעלה את הפוסטר ומוסיף רשומה ל-data/events.json. מחזיר את הרשומה. via = מאיפה הגיע (email, או WhatsApp). */
+function addEvent_(token, subj, body, mailDate, img, via) {
+  const { byKeyword, title, dateStr, when, text, poster } = eventDraft_(subj, body, mailDate, img.getContentType());
+  uploadToGitHub_(token, poster, img.getBytes(), `Event poster from ${via || 'email'}: ${subj}`);
 
   const file = getFile_(token, CONFIG.eventsJson);
   let events = [];
@@ -579,7 +585,7 @@ function addEvent_(token, subj, body, mailDate, img) {
   const entry = { title, date: dateStr, when: when || (prev && prev.when) || '', place: (prev && prev.place) || '', text: text || (prev && prev.text) || '', poster };
   events.push(entry);
   events.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  putFile_(token, CONFIG.eventsJson, JSON.stringify(events, null, 2) + '\n', `Event from email: ${subj}`, file.sha);
+  putFile_(token, CONFIG.eventsJson, JSON.stringify(events, null, 2) + '\n', `Event from ${via || 'email'}: ${subj}`, file.sha);
   return entry;
 }
 
@@ -617,7 +623,7 @@ function uploadToGitHub_(token, path, bytes, message) {
 
 /** בודק מה האתר מציג אחרי ההעלאה ומרכיב את הדוח. מחזיר [נושא, גוף]. */
 function buildReport_(token, u) {
-  const lines = [`המייל: ${u.subject}`, `הקובץ שהועלה: ${u.path} (${u.kb} KB)`, ''];
+  const lines = [`${u.via || 'המייל'}: ${u.subject}`, `הקובץ שהועלה: ${u.path} (${u.kb} KB)`, ''];
   let ok = true, pending = false;   // pending = ההעלאה הצליחה אבל האתר עוד לא מראה אותה; ok=false = בעיה אמיתית
 
   if (u.kind === 'archive') {

@@ -4,7 +4,7 @@
 //
 // למספר יש Webhook אחד, ולכן ה-Worker הזה הוא גם הנתב: מה ששייך למערך החסד עובר ל-Apps Script
 // של החסד (tools/hesed/hesed.gs), שעונה "handled" (טיפלתי) או "skip" (לא שלי). כל השאר נענה כאן.
-// באותה שיטה, הודעה שמתחילה ב"אתר" עוברת לעדכון האתר (tools/site-admin/site-admin.gs), שבודק שם מי השולח.
+// באותה שיטה, הודעה שמתחילה ב"אתר", תמונה או קובץ עוברים לעדכון האתר (tools/site-admin/site-admin.gs), שבודק שם מי השולח.
 //
 // סודות (Workers > Settings > Variables and Secrets):
 //   VERIFY_TOKEN     סיסמה שממציאים; אותה מקלידים ב-Verify token במסך ה-Webhooks של מטא
@@ -106,10 +106,12 @@ const ADMIN_TEXT_ = /^אתר([\s:,]|$)/;   // כל פקודה מתחילה במ�
 async function adminTook_(env, v, m) {
   const url = env.ADMIN_URL || String(env.FORWARD_URL || '').split('?')[0];
   if (!url) return false;
-  if (!tapId_(m).startsWith('a:') && !(m.type === 'text' && ADMIN_TEXT_.test(String((m.text || {}).body || '').trim()))) return false;
-  const res = await moduleCall_('admin', url, env.ADMIN_KEY, onlyThis_(v, m));
+  const file = m.type === 'image' || m.type === 'document';   // פוסטר, דף שבועי, לוח חג
+  if (!file && !tapId_(m).startsWith('a:') && !(m.type === 'text' && ADMIN_TEXT_.test(String((m.text || {}).body || '').trim()))) return false;
+  const res = await moduleCall_('admin', url, env.ADMIN_KEY, onlyThis_(v, m), 25000);
   if (res === 'handled') return true;
   if (res === 'skip') return false;
+  if (file && res !== 'error') return false;   // קובץ יכול להגיע מכל אחד; "error" חוזר רק כשהשולח מורשה
   await send_(env, m.from, { kind: 'plain', text: 'תקלה זמנית בעדכון האתר. נסו שוב בעוד דקה.' });
   return true;
 }

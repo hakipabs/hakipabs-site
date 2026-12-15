@@ -7,13 +7,16 @@
   const REPO = 'https://api.github.com/repos/hakipabs/hakipabs-site/';
   const enc = t => btoa(String.fromCharCode(...new TextEncoder().encode(t)));
 
-  const st = window.__adm = { repo: {}, commits: [], live: null, mail: [], triggers: [], githubDown: false, uuid: 0 };
+  const st = window.__adm = { repo: {}, commits: [], live: null, mail: [], triggers: [], githubDown: false, uuid: 0, media: {}, liveEvents: [], liveHolidays: { items: [] }, run: 'failure', auth: [] };
+  const PDF = [37, 80, 68, 70, 45, 49, 46, 55, 10, 1, 2, 3], JPG = [255, 216, 255, 224, 9, 8, 7], LOOK = 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=';
   const P = PropertiesService.getScriptProperties();
   window.__admReset = function () {
     st.repo = { 'data/shabbat.json': { text: JSON.stringify(sampleSheet()), sha: 's1' } };
+    st.repo['data/events.json'] = { text: '[]\n', sha: 'e1' };
     st.commits = []; st.mail = []; st.triggers = []; st.githubDown = false; st.live = sampleSheet();
+    st.media = {}; st.liveEvents = []; st.liveHolidays = { items: [] }; st.run = 'failure'; st.auth = [];
     __sent.length = 0; Object.keys(__cache).forEach(k => delete __cache[k]);
-    P.setProperty('ADMIN_KEY', 'ak1'); P.setProperty('ADMIN_PHONES', '050-111-0001, 972501110005'); P.setProperty('GITHUB_TOKEN', 'gh');
+    P.setProperty('ADMIN_KEY', 'ak1'); P.setProperty('WA_TOKEN', 'watok'); P.setProperty('ADMIN_PHONES', '050-111-0001, 972501110005'); P.setProperty('GITHUB_TOKEN', 'gh');
     P.setProperty('ADMIN_JOBS', '[]'); P.setProperty('ADMIN_COUNT', ''); P.setProperty('ADMIN_BLOCKED', ''); P.setProperty('RUN_KEY', 'rk');
   };
   function sampleSheet() {
@@ -33,7 +36,7 @@
   Utilities.Charset = { UTF_8: 'UTF-8' };
   Utilities.base64Encode = x => (typeof x === 'string' ? enc(x) : btoa(String.fromCharCode(...x)));
   Utilities.base64Decode = s => Array.from(atob(s), c => c.charCodeAt(0));
-  Utilities.newBlob = bytes => ({ getDataAsString: () => new TextDecoder().decode(new Uint8Array(bytes)) });
+  Utilities.newBlob = (bytes, mime, name) => ({ getDataAsString: () => new TextDecoder().decode(new Uint8Array(bytes)), getContentType: () => mime || '', getBytes: () => bytes, getName: () => name || '' });
   Utilities.formatDate = (d, tz) => new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(d);
   window.MailApp = { sendEmail: m => st.mail.push(m) };
   window.ScriptApp = {
@@ -45,6 +48,12 @@
   const graph = UrlFetchApp.fetch;   // the hesed fake: records the message in __sent
   UrlFetchApp.fetch = function (url, params) {
     url = String(url); params = params || {};
+    if (params.headers && params.headers.Authorization === 'Bearer watok' && !url.endsWith('/messages')) st.auth.push(url);   // where the token went, besides sending messages
+    if (url.startsWith('https://graph.facebook.com/') && !params.payload) {   // media lookup: where the file is
+      const md = st.media[url.split('/').pop()];
+      return md ? reply(200, { url: md.url || LOOK + url.split('/').pop(), mime_type: md.mime, file_size: md.size || md.bytes.length }) : reply(404, { error: 'gone' });
+    }
+    if (url.startsWith(LOOK)) { const md = st.media[url.slice(LOOK.length)]; return md ? { getResponseCode: () => 200, getContent: () => md.bytes, getContentText: () => '' } : reply(404, ''); }
     if (url.startsWith('https://graph.facebook.com/')) return graph(url, params);
     if (url.startsWith(REPO + 'contents/')) {
       const path = decodeURIComponent(url.slice((REPO + 'contents/').length).split('?')[0]);
@@ -52,12 +61,15 @@
       if ((params.method || 'get') === 'get') return st.repo[path] ? reply(200, { content: enc(st.repo[path].text), sha: st.repo[path].sha }) : reply(404, {});
       const body = JSON.parse(params.payload), had = st.repo[path];
       if ((had && body.sha !== had.sha) || (!had && body.sha)) return reply(409, 'sha mismatch');
-      st.repo[path] = { text: new TextDecoder().decode(new Uint8Array(Utilities.base64Decode(body.content))), sha: 's' + (st.commits.length + 2) };
+      if (params.method === 'delete') { delete st.repo[path]; st.commits.push({ path, message: body.message, branch: body.branch, deleted: true }); return reply(200, {}); }
+      st.repo[path] = { bytes: Utilities.base64Decode(body.content), text: new TextDecoder().decode(new Uint8Array(Utilities.base64Decode(body.content))), sha: 's' + (st.commits.length + 2) };
       st.commits.push({ path, message: body.message, branch: body.branch });
       return reply(200, {});
     }
-    if (url.startsWith(REPO + 'actions/')) return reply(200, { workflow_runs: [{ status: 'completed', conclusion: 'failure', html_url: 'https://github.example/run/7' }] });
+    if (url.startsWith(REPO + 'actions/')) return reply(200, { workflow_runs: [{ status: st.run ? 'completed' : 'in_progress', conclusion: st.run, html_url: 'https://github.example/run/7', wf: url }] });
     if (url.startsWith('https://hakipabs.org/data/shabbat.json')) return st.live ? reply(200, st.live) : reply(404, {});
+    if (url.startsWith('https://hakipabs.org/data/events.json')) return reply(200, st.liveEvents);
+    if (url.startsWith('https://hakipabs.org/data/holidays.json')) return reply(200, st.liveHolidays);
     return reply(404, {});
   };
 
@@ -93,7 +105,7 @@
     check('a member writing "אתר ..." is not ours', say(MEMBER, 'אתר מנחה 16:25') === 'skip' && __sent.length === 0 && st.commits.length === 0, __sent);
     check('a member tapping an admin button is not ours', tap(MEMBER, 'a:ok:whatever') === 'skip' && __sent.length === 0);
     check('an admin asking a normal question is not ours', say(ADMIN_A, 'מתי מנחה') === 'skip' && say(ADMIN_A, 'האתר לא עובד') === 'skip' && __sent.length === 0, __sent);
-    check('an admin photo is not ours yet', post(ADMIN_A, { type: 'image', image: { id: 'x' } }) === 'skip');
+    check('an admin video or voice note is not ours', post(ADMIN_A, { type: 'video', video: { id: 'x' } }) === 'skip' && post(ADMIN_A, { type: 'audio', audio: { id: 'x' } }) === 'skip' && __sent.length === 0);
 
     // 3. Status and help
     check('"אתר" shows the status', say(ADMIN_A, 'אתר') === 'handled' && /פרשת בדיקה/.test(txt(last())) && /אין שינויים פעילים/.test(txt(last())) && /אתר מנחה 16:25/.test(txt(last())), txt(last()));
@@ -246,6 +258,176 @@
     adminVerify();
     check('a stray timer with no job does nothing', __sent.length === 1);
 
+
+    // 12. A photo: the Oraita poster
+    __admReset(); st.run = 'success';
+    const today = Utilities.formatDate(new Date(), 'Asia/Jerusalem');
+    const soon = new Date(Date.now() + 10 * 86400000), soonIso = Utilities.formatDate(soon, 'Asia/Jerusalem'), soonDM = `${Number(soonIso.slice(8))}.${Number(soonIso.slice(5, 7))}`;
+    const img = (from, id, caption, mime, bytes) => { st.media[id] = { mime: mime || 'image/jpeg', bytes: bytes || JPG }; return post(from, { type: 'image', image: Object.assign({ id, mime_type: mime || 'image/jpeg' }, caption ? { caption } : {}) }); };
+    const pdf = (from, id, filename, caption, bytes, extra) => { st.media[id] = Object.assign({ mime: 'application/pdf', bytes: bytes || PDF }, extra || {}); return post(from, { type: 'document', document: Object.assign({ id, mime_type: 'application/pdf', filename }, caption ? { caption } : {}) }); };
+    const events = () => JSON.parse(st.repo['data/events.json'].text);
+    const pages = () => { st.liveEvents = events(); };
+    const titles = m => m.interactive.action.buttons.map(b => b.reply.title).join('|');
+    const ids = m => m.interactive.action.buttons.map(b => b.reply.id).join('|');
+
+    check('a member\'s photo is not ours, and nothing is kept', img(MEMBER, 'mem1') === 'skip' && __sent.length === 0 && !Object.keys(__cache).some(k => k.startsWith('adm:m:')), [__sent, Object.keys(__cache)]);
+    check('an admin photo without a caption asks what it is', img(ADMIN_A, 'p1') === 'handled' && last().type === 'interactive' && titles(last()) === 'אורייתא|אירוע|בטל' && ids(last()) === 'a:mo|a:me|a:mx' && st.commits.length === 0 && st.auth.length === 0, last());
+    check('"אורייתא" shows what will go up, and uploads nothing', tap(ADMIN_A, 'a:mo') === 'handled' && /פוסטר של אורייתא/.test(txt(last())) && /כותרת: אורייתא/.test(txt(last())) && txt(last()).includes('יוצג עד: ' + Number(today.slice(8)) + '.' + Number(today.slice(5, 7)) + '.')
+      && btn(last(), 0).startsWith('a:ok:') && st.commits.length === 0 && st.auth.length === 0, [txt(last()), st.commits]);
+    check('"פרסם" uploads the poster and the entry', tap(ADMIN_A, btn(last(), 0)) === 'handled' && st.commits.length === 2 && st.commits[0].path === `images/events/אורייתא-${today}.jpg` && st.commits[0].message === 'Event poster from WhatsApp: אורייתא'
+      && st.commits[1].path === 'data/events.json' && st.commits[1].message === 'Event from WhatsApp: אורייתא' && st.commits.every(c => c.branch === 'main') && /מעלה לאתר/.test(txt(last())), [st.commits, txt(last())]);
+    check('the poster is the file that was sent, byte for byte', JSON.stringify(st.repo[`images/events/אורייתא-${today}.jpg`].bytes) === JSON.stringify(JPG));
+    check('the entry is what the mail flow would write', JSON.stringify(events()) === JSON.stringify([{ title: 'אורייתא', date: today, when: '', place: '', text: '', poster: `images/events/אורייתא-${today}.jpg` }]), events());
+    check('the WhatsApp token went only to Meta', st.auth.length === 2 && st.auth[0].startsWith('https://graph.facebook.com/v23.0/p1') && st.auth[1].startsWith(LOOK), st.auth);
+    check('a check of the site is queued, and no mail yet', jobs().length === 1 && st.triggers.length === 1 && st.mail.length === 0, [jobs(), st.mail]);
+    __sent.length = 0; adminVerify();
+    check('not on the site yet: quiet', __sent.length === 0 && st.mail.length === 0 && jobs().length === 1);
+    pages(); adminVerify();
+    check('on the site: the admin is told what the site shows', __sent.length === 1 && last().to === ADMIN_A && /^✅ אתר הכיפה עודכן: אורייתא/.test(txt(last())) && /• אורייתא/.test(txt(last())) && /hakipabs\.org/.test(txt(last())) && !/אם משהו לא נכון/.test(txt(last())) && jobs().length === 0, txt(last()));
+    check('the vaad gets the same report as for a mail upload', st.mail.length === 1 && /^✅ אתר הכיפה עודכן: אורייתא/.test(st.mail[0].subject) && /הודעת וואטסאפ לבוט \(מהמספר שמסתיים ב-0001\): אורייתא/.test(st.mail[0].body)
+      && /אם משהו לא נכון/.test(st.mail[0].body) && !st.mail[0].body.includes(ADMIN_A), st.mail);
+    check('the photo is no longer waiting', tap(ADMIN_A, 'a:mo') === 'handled' && /לא שמור אצלי/.test(txt(last())), txt(last()));
+
+    img(ADMIN_B, 'p2', 'מחר אורייתא', 'image/png');
+    check('a caption is the command: "מחר אורייתא"', last().type === 'interactive' && /כותרת: אורייתא/.test(txt(last())) && btn(last(), 0).startsWith('a:ok:'), txt(last()));
+    img(ADMIN_A, 'p3', 'אורייתא'); tap(ADMIN_A, btn(last(), 0));
+    check('the same day again replaces, it does not add', events().length === 1 && events()[0].poster === `images/events/אורייתא-${today}.jpg`, events());
+
+    // 13. A photo: an event
+    __admReset(); st.run = 'success';
+    img(ADMIN_A, 'e1', `אירוע: מסיבת בדיקה ${soonDM}\nיום חמישי 19:30 באולם`, 'image/png');
+    check('an event caption: title, last day, when', last().type === 'interactive' && /\*אירוע באתר\*/.test(txt(last())) && /כותרת: מסיבת בדיקה\n/.test(txt(last())) && txt(last()).includes(`יוצג עד: ${soonDM}.`) && /מתי ואיפה: יום חמישי 19:30 באולם/.test(txt(last()))
+      && !/לא נכתב תאריך/.test(txt(last())) && st.commits.length === 0, txt(last()));
+    tap(ADMIN_A, btn(last(), 0));
+    check('the event is published as a png', events().length === 1 && events()[0].title === 'מסיבת בדיקה' && events()[0].date === soonIso && events()[0].when === 'יום חמישי 19:30 באולם' && events()[0].poster === `images/events/מסיבת-בדיקה-${soonIso}.png`, events());
+    img(ADMIN_A, 'e2', 'אירוע');
+    check('an event needs a name', last().type === 'text' && /חסר שם לאירוע/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'e3', 'אירוע: ערב לימוד');
+    check('no date: says how long it will show', last().type === 'interactive' && /לא נכתב תאריך, אז האירוע יוצג 14 יום/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'e4', 'אירוע: טיול 3.1.2020');
+    check('a date that has passed is flagged', /⚠️ התאריך הזה כבר עבר/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'e5'); tap(ADMIN_A, 'a:me');
+    check('"אירוע" asks for the name and the date', last().type === 'text' && /אתר אירוע: מסיבת חנוכה 17\.12/.test(txt(last())) && st.commits.length === 2, txt(last()));
+    say(ADMIN_A, `אתר אירוע: ערב שירה ${soonDM}\n20:30 בהיכל`);
+    check('the name comes as a command, with its second line', last().type === 'interactive' && /כותרת: ערב שירה\n/.test(txt(last())) && /מתי ואיפה: 20:30 בהיכל/.test(txt(last())), txt(last()));
+    check('another admin cannot publish my photo', tap(ADMIN_B, btn(last(), 0)) === 'handled' && st.commits.length === 2);
+    tap(ADMIN_A, btn(last(), 0));
+    check('published from the command', events().length === 2 && events().some(e => e.title === 'ערב שירה' && e.when === '20:30 בהיכל' && e.poster.endsWith('.jpg')), events());
+    P.setProperty('ADMIN_BLOCKED', 'פלוני אלמוני');
+    img(ADMIN_A, 'e6', 'אירוע: ערב לזכר פלוני אלמוני 5.5');
+    check('a blocked name in an event is refused, and not echoed', last().type === 'text' && /חסום/.test(txt(last())) && !/פלוני/.test(txt(last())), txt(last()));
+    P.setProperty('ADMIN_BLOCKED', '');
+    __admReset();
+    check('a command with no photo waiting', say(ADMIN_A, 'אתר אורייתא') === 'handled' && /שלחו קודם את התמונה/.test(txt(last())) && say(ADMIN_A, 'אתר דף שבועי') === 'handled' && /שלחו קודם את קובץ ה-PDF/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'f1', 'שיעור מיוחד באורייתא הערב עם הרב בדיקה בשעה שמונה וחצי, כולם מוזמנים');
+    check('a forwarded caption that only mentions Oraita is not a command', last().type === 'interactive' && ids(last()) === 'a:mo|a:me|a:mx', txt(last()));
+    img(ADMIN_A, 'f1b', 'אורייתא הערב: שיעור מיוחד עם הרב בדיקה בשעה שמונה וחצי, כולם מוזמנים');
+    check('a long caption that opens with Oraita is someone\'s text, not a command', last().type === 'interactive' && ids(last()) === 'a:mo|a:me|a:mx', txt(last()));
+    img(ADMIN_A, 'f2', 'שבת שלום');
+    check('any other caption asks', ids(last()) === 'a:mo|a:me|a:mx', txt(last()));
+    check('"בטל" forgets the photo', tap(ADMIN_A, 'a:mx') === 'handled' && /לא העליתי כלום/.test(txt(last())) && tap(ADMIN_A, 'a:mo') === 'handled' && /לא שמור אצלי/.test(txt(last())) && st.commits.length === 0, txt(last()));
+    img(ADMIN_A, 'f3', 'הודעה: מחר אורייתא בשעה 20:00');
+    check('a notice word in a caption is not an event', ids(last()) === 'a:mo|a:me|a:mx');
+    say(ADMIN_A, 'אתר הודעה: מחר אורייתא בשעה 20:00');
+    check('a notice that mentions Oraita is still a notice', /הודעה בכרטיס זמני השבת/.test(txt(last())), txt(last()));
+    say(ADMIN_A, 'אתר שבת מנחה ד 16:05');
+    check('a time change still works with a photo waiting', /שבת: מנחה ד'/.test(txt(last())) && /אחרי השינוי: 16:05/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'f4', 'דף שבועי');
+    check('a weekly sheet must be a PDF', last().type === 'text' && /קובצי PDF/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'f5', 'אלבום חנוכה');
+    check('an album is not supported yet, and says how', last().type === 'text' && /אלבום תמונות עוד לא עולה/.test(txt(last())) && /vaad@hakipabs\.org/.test(txt(last())), txt(last()));
+    check('a file that is neither', post(ADMIN_A, { type: 'document', document: { id: 'd9', mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filename: 'x.docx' } }) === 'handled' && /תמונה \(JPG או PNG\) או קובץ PDF/.test(txt(last())), txt(last()));
+    check('none of this uploaded anything', st.commits.length === 0 && st.auth.length === 0, [st.commits, st.auth]);
+
+    // 14. A PDF: the weekly sheet
+    __admReset(); st.run = null;
+    check('a PDF without a caption asks what it is', pdf(ADMIN_A, 'w1', 'זמני השבוע - ויגש.pdf') === 'handled' && titles(last()) === 'דף שבועי|לוח חג|בטל' && ids(last()) === 'a:mw|a:mh|a:mx' && st.commits.length === 0, last());
+    tap(ADMIN_A, 'a:mw');
+    check('"דף שבועי" shows the file and the sheet now on the site', last().type === 'interactive' && /דף שבועי חדש/.test(txt(last())) && /הקובץ: זמני השבוע - ויגש\.pdf/.test(txt(last())) && /הדף שבאתר עכשיו: פרשת בדיקה/.test(txt(last())) && /תיקונים שנעשו לדף הקודם יתבטלו/.test(txt(last())) && st.commits.length === 0, txt(last()));
+    tap(ADMIN_A, btn(last(), 0));
+    const wname = `ויגש-${today}.pdf`;
+    check('one commit: the PDF, named like a mail upload', st.commits.length === 1 && st.commits[0].path === 'weekly/' + wname && st.commits[0].message === 'Sheet from WhatsApp: ' + wname && JSON.stringify(st.repo['weekly/' + wname].bytes) === JSON.stringify(PDF), st.commits);
+    __sent.length = 0; adminVerify();
+    check('the Action is still running: quiet', __sent.length === 0 && jobs().length === 1, __sent);
+    st.run = 'success'; st.live = Object.assign(sampleSheet(), { source_pdf: wname, parasha: 'פרשת ויגש', hebrew_date: 'ט טבת' }); adminVerify();
+    check('the weekly report says what the site shows', __sent.length === 1 && /^✅ אתר הכיפה עודכן: דף שבועי/.test(txt(last())) && /• פרשת ויגש · ט טבת/.test(txt(last())) && /הדלקת נרות 16:16/.test(txt(last())) && st.mail.length === 1 && /^✅/.test(st.mail[0].subject), [txt(last()), st.mail]);
+    pdf(ADMIN_B, 'w2', 'DOC-20261215-WA0003.pdf', 'זמני השבוע - מקץ'); tap(ADMIN_B, btn(last(), 0));
+    check('the caption names the sheet when the file name does not', st.commits[1].path === `weekly/מקץ-${today}.pdf`, st.commits[1]);
+    st.live = Object.assign(sampleSheet(), { source_pdf: `מקץ-${today}.pdf`, checks: ['הדלקת נרות בדף 16:16, בלוח השנתי 16:20'] }); __sent.length = 0; adminVerify();
+    check('a sheet that fails the checks is reported as needing a look', /^⚠️ אתר הכיפה, דרושה בדיקה/.test(txt(last())) && /בלוח השנתי 16:20/.test(txt(last())), txt(last()));
+    pdf(ADMIN_A, 'w3', 'scan.pdf', 'דף שבועי'); tap(ADMIN_A, btn(last(), 0));
+    check('a file name with no Hebrew: the date alone', st.commits[2].path === `weekly/${today}.pdf`, st.commits[2]);
+    st.run = 'failure'; __sent.length = 0; adminVerify();
+    check('a failed Action is reported at once, with the run link', /^⚠️/.test(txt(last())) && /github\.example\/run\/7/.test(txt(last())) && jobs().length === 0, txt(last()));
+
+    // 15. A PDF: a holiday sheet
+    __admReset(); st.run = 'success';
+    pdf(ADMIN_A, 'h1', 'DOC-1.pdf', 'לוח זמני חנוכה תשפ"ז');
+    check('a holiday caption is its title', last().type === 'interactive' && /\*לוח חג\*/.test(txt(last())) && /כותרת באתר: לוח זמני חנוכה תשפ"ז/.test(txt(last())), txt(last()));
+    tap(ADMIN_A, btn(last(), 0));
+    const hpath = `holidays/לוח-זמני-חנוכה-תשפז-${today}.pdf`;
+    check('the holiday PDF, named like a mail upload', st.commits.length === 1 && st.commits[0].path === hpath, st.commits);
+    st.liveHolidays = { items: [{ pdf: hpath, title: 'לוח זמני חנוכה תשפ"ז', until: '', added: today }] }; __sent.length = 0; adminVerify();
+    check('the holiday report quotes the title on the site', /^✅/.test(txt(last())) && /הלוח מופיע באתר בכותרת "לוח זמני חנוכה תשפ"ז"/.test(txt(last())), txt(last()));
+    pdf(ADMIN_A, 'h2', 'DOC-2.pdf'); tap(ADMIN_A, 'a:mh');
+    check('a holiday sheet with no usable name asks for one', last().type === 'text' && /איך לקרוא ללוח/.test(txt(last())) && st.commits.length === 1, txt(last()));
+    say(ADMIN_A, 'אתר לוח זמני פורים');
+    check('the name comes as a command', last().type === 'interactive' && /כותרת באתר: לוח זמני פורים/.test(txt(last())), txt(last()));
+    pdf(ADMIN_A, 'h3', 'זמני תענית אסתר.pdf'); tap(ADMIN_A, 'a:mh');
+    check('a Hebrew file name is the title', last().type === 'interactive' && /כותרת באתר: זמני תענית אסתר/.test(txt(last())), txt(last()));
+    pdf(ADMIN_A, 'h5', 'ברוך דיין האמת.pdf'); tap(ADMIN_A, 'a:mh');
+    check('a death notice is not published as a sheet', last().type === 'text' && /הודעות אבל לא מתפרסמות/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'h6', 'אירוע: הלוויית בדיקה 5.5');
+    check('nor as an event', last().type === 'text' && /הודעות אבל לא מתפרסמות/.test(txt(last())) && st.commits.length === 1, txt(last()));
+    pdf(ADMIN_A, 'h4', 'x.pdf', 'אורייתא');
+    check('a poster must be a picture', last().type === 'text' && /צריך תמונה/.test(txt(last())), txt(last()));
+
+    // 16. Files that must not go up
+    __admReset();
+    pdf(ADMIN_A, 'b1', 'x.pdf', 'דף שבועי', [60, 104, 116, 109, 108, 62]); let n0 = __sent.length;
+    check('not really a PDF: refused, nothing uploaded', tap(ADMIN_A, btn(last(), 0)) === 'handled' && /לא נראה כמו PDF תקין/.test(txt(last())) && st.commits.length === 0 && jobs().length === 0, txt(last()));
+    pdf(ADMIN_A, 'b2', 'x.pdf', 'דף שבועי', PDF, { size: 16 * 1048576 });
+    check('too big: refused with the limit', tap(ADMIN_A, btn(last(), 0)) === 'handled' && /גדול מדי \(16 MB\)\. אפשר עד 15 MB/.test(txt(last())) && st.commits.length === 0, txt(last()));
+    pdf(ADMIN_A, 'b3', 'x.pdf', 'דף שבועי', PDF, { url: 'https://files.example.net/steal?mid=b3' }); st.auth = [];
+    check('a file address that is not Meta\'s: the token is not sent there', tap(ADMIN_A, btn(last(), 0)) === 'handled' && /לא הצלחתי להוריד/.test(txt(last())) && st.auth.length === 1 && st.auth[0].startsWith('https://graph.facebook.com/') && st.commits.length === 0, [txt(last()), st.auth]);
+    pdf(ADMIN_A, 'b4', 'x.pdf', 'דף שבועי'); delete st.media.b4;
+    check('the file is gone at Meta: says to send again', tap(ADMIN_A, btn(last(), 0)) === 'handled' && /לא הצלחתי להוריד את הקובץ מוואטסאפ/.test(txt(last())) && st.commits.length === 0, txt(last()));
+    pdf(ADMIN_A, 'b5', 'x.pdf', 'דף שבועי'); P.setProperty('ADMIN_COUNT', today + '|20');
+    check('the daily cap covers files too', tap(ADMIN_A, btn(last(), 0)) === 'handled' && /20 שינויים היום/.test(txt(last())) && st.commits.length === 0, txt(last()));
+    P.setProperty('ADMIN_COUNT', '');
+    pdf(ADMIN_A, 'b6', 'x.pdf', 'דף שבועי'); const askB = last(); st.githubDown = true;
+    check('GitHub down on a file: the Worker is told it failed', tap(ADMIN_A, btn(askB, 0)) === 'error' && jobs().length === 0);
+    st.githubDown = false;
+
+    // 17. Events on the site: list and remove
+    __admReset(); st.run = 'success';
+    check('no events: says so', say(ADMIN_A, 'אתר אירועים') === 'handled' && /אין עכשיו אירועים באתר/.test(txt(last())), txt(last()));
+    img(ADMIN_A, 'r1', 'אורייתא'); tap(ADMIN_A, btn(last(), 0));
+    img(ADMIN_A, 'r2', `אירוע: מסיבת בדיקה ${soonDM}`); tap(ADMIN_A, btn(last(), 0));
+    st.repo['data/events.json'] = { text: JSON.stringify(events().concat([{ title: 'ישן', date: '2020-01-01', poster: 'images/events/old.jpg' }])), sha: 'old' }; pages(); adminVerify();
+    say(ADMIN_A, 'אתר אירועים');
+    check('the list shows what the site shows, numbered', /1\. אורייתא \(עד /.test(txt(last())) && /2\. מסיבת בדיקה \(עד /.test(txt(last())) && !/ישן/.test(txt(last())) && /אתר אירוע מחק 1/.test(txt(last())), txt(last()));
+    say(ADMIN_A, 'אתר אירוע מחק');
+    check('which one, when there are several', last().type === 'text' && /איזה אירוע למחוק/.test(txt(last())), txt(last()));
+    say(ADMIN_A, 'אתר אירוע מחק 7');
+    check('a number that is not on the list', /אין אירוע מספר 7/.test(txt(last())), txt(last()));
+    const cBefore = st.commits.length;
+    say(ADMIN_A, 'אתר אירוע מחק 2');
+    check('removing asks first', last().type === 'interactive' && /מחיקת אירוע מהאתר/.test(txt(last())) && /מסיבת בדיקה/.test(txt(last())) && st.commits.length === cBefore, txt(last()));
+    st.mail = []; tap(ADMIN_A, btn(last(), 0));
+    const gonePoster = `images/events/מסיבת-בדיקה-${soonIso}.jpg`;
+    check('"פרסם" removes the entry and the poster, and nothing else', events().length === 2 && !events().some(e => e.title === 'מסיבת בדיקה') && events().some(e => e.title === 'ישן') && !st.repo[gonePoster] && st.repo[`images/events/אורייתא-${today}.jpg`]
+      && st.commits.length === cBefore + 2 && st.commits[cBefore].message === 'Event removed from WhatsApp' && st.commits[cBefore + 1].deleted && st.commits[cBefore + 1].path === gonePoster, [events(), st.commits.slice(cBefore)]);
+    check('the vaad is told about the removal', st.mail.length === 1 && /נמחק אירוע: מסיבת בדיקה/.test(st.mail[0].subject), st.mail);
+    __sent.length = 0; adminVerify();
+    check('still on the site: quiet', __sent.length === 0);
+    pages(); adminVerify();
+    check('off the site: says so', /✅ ירד מהאתר: מסיבת בדיקה/.test(txt(last())) && jobs().length === 0, txt(last()));
+    say(ADMIN_A, 'אתר אירוע מחק');
+    check('one event left: no number needed', last().type === 'interactive' && /אורייתא/.test(txt(last())), txt(last()));
+    const askDel = last(); st.repo['data/events.json'] = { text: '[]', sha: 'emptied' };
+    check('already gone before the tap', tap(ADMIN_A, btn(askDel, 0)) === 'handled' && /כבר לא באתר/.test(txt(last())), txt(last()));
+
     __admReset();
     const dup = { type: 'text', text: { body: 'אתר' } };
     const body = JSON.stringify({ k: 'ak1', payload: { entry: [{ changes: [{ value: { messages: [Object.assign({ id: 'same-id', from: ADMIN_A }, dup)] } }] }] } });
@@ -329,6 +511,26 @@
     reset(); await deliver(withAdmin, ADMIN_A, text('אתר')); P.setProperty('ADMIN_KEY', 'rotated');
     reset(); await deliver(withAdmin, ADMIN_A, text('אתר'));
     check('worker: a wrong key is a failure, not a silent skip', workerSent.length === 1 && /תקלה זמנית בעדכון האתר/.test(wtxt(workerSent[0])) && __sent.length === 0, [workerSent, __sent]);
+    // Photos and files: any sender's file is offered to the module, which knows who may
+    const photo = id => ({ type: 'image', image: { id, mime_type: 'image/jpeg' } });
+    __admReset(); reset(); st.media.wp1 = { mime: 'image/jpeg', bytes: [255, 216, 255] };
+    await deliver(withAdmin, ADMIN_A, photo('wp1'));
+    check('worker: an admin photo reaches the module, and the info bot stays quiet', adminCalls().length === 1 && workerSent.length === 0 && __sent.length === 1 && __sent[0].type === 'interactive', [calls.length, workerSent, __sent]);
+    reset(); await deliver(withAdmin, MEMBER, photo('wp2'));
+    check('worker: a member photo gets the usual answer', adminCalls().length === 1 && __sent.length === 0 && workerSent.length === 1 && /רק על הודעות כתובות/.test(wtxt(workerSent[0])), [workerSent, __sent]);
+    reset(); down = true; await deliver(withAdmin, MEMBER, photo('wp3'));
+    check('worker: module down and a photo: the usual answer, not a failure notice', workerSent.length === 1 && /רק על הודעות כתובות/.test(wtxt(workerSent[0])) && !/תקלה/.test(wtxt(workerSent[0])), workerSent);
+    down = false;
+    reset(); st.githubDown = true; st.media.wp4 = { mime: 'application/pdf', bytes: [37, 80, 68, 70] };
+    await deliver(withAdmin, ADMIN_A, { type: 'document', document: { id: 'wp4', mime_type: 'application/pdf', filename: 'x.pdf', caption: 'דף שבועי' } });
+    check('worker: an admin file that fails gets the failure notice', workerSent.length === 1 && /תקלה זמנית בעדכון האתר/.test(wtxt(workerSent[0])), workerSent);
+    st.githubDown = false;
+    reset(); await deliver(base, ADMIN_A, photo('wp5'));
+    check('worker: without ADMIN_KEY a photo goes nowhere', adminCalls().length === 0 && workerSent.length === 1, [calls, workerSent]);
+    reset(); await deliver(withAdmin, ADMIN_A, { type: 'video', video: { id: 'v1' } });
+    check('worker: a video is not offered to the module', adminCalls().length === 0 && workerSent.length === 1, [calls, workerSent]);
+    reset(); await deliver(Object.assign({ HESED_URL: HESED, HESED_KEY: 'hk' }, withAdmin), ADMIN_A, photo('wp1'));
+    check('worker: an admin photo is not shown to hesed', calls.filter(c => c.url === HESED && !c.body.op).length === 0 && adminCalls().length === 1, calls);
     return results;
   };
 })();
