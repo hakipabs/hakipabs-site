@@ -7,11 +7,11 @@ entry carries an explicit "until": "YYYY-MM-DD". Deleting the PDF removes the en
 The title comes from the file name (which the mail script derives from the email subject);
 a title already present in holidays.json is kept, so it can be corrected by hand.
 
-A death notice arrives the same way (any PDF that is not the weekly sheet). It is recognised by its title,
-marked "kind": "avel", shown in its own section and taken down after the shiva (added + 6 days).
+Death notices do not go on the site (decided 2026-12-15). One that arrives by mail lands here,
+because any PDF that is not the weekly sheet does; it is recognised by its title and its PDF is removed.
 """
 import json, re, subprocess, sys
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,6 @@ DATA = ROOT / "data" / "holidays.json"
 SHOW_DAYS = 45
 WIDTH_PX = 1400
 AVEL = re.compile(r"ברוך דיי?ן ה?אמת|ה?מודעת אבל|הודעת אבל|הודעה על פטירת|הלווי?ית|ה?לוויה")
-SHIVA_DAYS = 6          # the notice goes up on the day of the funeral; the shiva ends on the morning of the 7th day
 
 
 def added_on(p):
@@ -48,6 +47,10 @@ def main():
         old = {e["pdf"]: e for e in json.loads(DATA.read_text(encoding="utf-8")).get("items", [])}
     items = []
     for pdf in sorted(HOL.glob("*.pdf")):
+        if AVEL.search(title_for(pdf.stem)):
+            pdf.unlink()                        # its image, if any, goes with the stray images below
+            print(f"death notice, not published: {pdf.name}")
+            continue
         img = pdf.with_suffix(".jpg")
         if not img.exists() or img.stat().st_mtime < pdf.stat().st_mtime:
             page = pymupdf.open(str(pdf))[0]
@@ -55,19 +58,12 @@ def main():
             page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).save(str(img), jpg_quality=82)
             print(f"rendered {img.name}")
         prev = old.get(f"holidays/{pdf.name}", {})
-        title = prev.get("title") or title_for(pdf.stem)
-        added = prev.get("added") or added_on(pdf)
-        until = prev.get("until", "")
-        kind = prev.get("kind") or ("avel" if AVEL.search(title) else "")
-        if kind == "avel" and not until:
-            until = (date.fromisoformat(added) + timedelta(days=SHIVA_DAYS)).isoformat()
         items.append({
-            "title": title,
+            "title": prev.get("title") or title_for(pdf.stem),
             "pdf": f"holidays/{pdf.name}",
             "image": f"holidays/{img.name}",
-            "added": added,
-            "until": until,
-            **({"kind": kind} if kind else {}),
+            "added": prev.get("added") or added_on(pdf),
+            "until": prev.get("until", ""),
         })
     keep = {Path(e["image"]).name for e in items}
     for stray in list(HOL.glob("*.jpg")) + list(HOL.glob("*.png")):
