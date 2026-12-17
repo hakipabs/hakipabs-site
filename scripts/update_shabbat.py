@@ -6,6 +6,7 @@ PDF degrades to "last week's number stays" rather than a broken page.
 Also copies the newest PDF to weekly/latest.pdf, which the site links to.
 """
 import json, re, shutil, subprocess, sys
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ def block_after(norm, header_re):
         return None
     items, closing, blanks = [], "", 0
     after_closing = False                          # past a blessing, only a new "*" item continues the block
-    for line in norm[m.end():].splitlines()[1:]:
+    for line in re.sub(r"(?<=\S) +\* *(?=ל)", "\n* ", norm[m.end():]).splitlines()[1:]:   # some sheets put all the items on one line
         t = line.strip()
         if not t or t == "*":
             blanks += 1
@@ -55,6 +56,9 @@ def block_after(norm, header_re):
             items[-1] = (items[-1].rstrip(".") + " " + t.strip(" .")).strip() + "."
         else:
             break
+    if items and not closing:                       # the blessing ran on after the last item: it closes the whole block
+        head, sep, tail = items[-1].rpartition(". יהי רצון")
+        if sep and len(items) > 1: items[-1], closing = head + ".", "יהי רצון" + tail
     return {"items": items, "closing": closing} if items else None
 
 
@@ -208,18 +212,81 @@ def shabbat_times(pdf):
     return {"friday": fri, "shabbat": sat}
 
 
-def weekday_minyanim(pdf):
-    """Weekday Shacharit and Arvit rows from the "ימי השבוע" box, read by position on the page
-    (plain text extraction scrambles the RTL notes). Returns {} when the layout is not recognised."""
+WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי"]
+LETTERS = "אבגדהוזחט"
+
+
+def page_frags(pdf):
+    """(y, x, text) of every text fragment on the first page."""
     from pypdf import PdfReader
     frags = []
     def visit(text, cm, tm, fd, fs):
         t = text.strip()
         if t:
-            y = tm[5] * cm[3] + cm[5] if cm else tm[5]
-            x = tm[4] * cm[0] + cm[4] if cm else tm[4]
-            frags.append((round(y, 1), round(x, 1), t))
+            frags.append((round(tm[5] * cm[3] + cm[5] if cm else tm[5], 1), round(tm[4] * cm[0] + cm[4] if cm else tm[4], 1), t))
     PdfReader(str(pdf)).pages[0].extract_text(visitor_text=visit)
+    return frags
+
+
+def fast_rows(frags):
+    """Rows of the fast-day box ("יום ראשון עשרה בטבת", "תחילת הצום" ... "סוף הצום"), top to bottom, title first.
+    The box sits in the column of the Shacharit notes, so its rows can share a baseline with a weekday row."""
+    col = [f for f in frags if 236 <= f[1] < 385]
+    rows = [(y, sorted([f for f in col if f[0] == y], key=lambda f: -f[1])) for y in sorted({f[0] for f in col}, reverse=True)]
+    flat = lambda fs: "".join(f[2] for f in fs).replace(" ", "")
+    start = next((i for i, (_, fs) in enumerate(rows) if re.search(r"תחילתה?(צום|תענית)", flat(fs))), None)
+    if not start:
+        return []
+    end = next((i for i in range(start + 1, len(rows)) if re.search(r"(סוף|צאת|סיום)ה?(צום|תענית)", flat(rows[i][1]))), None)
+    return rows[start - 1:end + 1] if end else []
+
+
+def sheet_shabbat(pdf):
+    """The Shabbat this sheet is for, from the date the mail script puts in the file name, or None."""
+    m = re.search(r"(\d{4}-\d{2}-\d{2})$", Path(pdf).stem)
+    if not m:
+        return None
+    d = date.fromisoformat(m.group(1))
+    return d + timedelta(days=(5 - d.weekday()) % 7)
+
+
+def fast_day(pdf):
+    """The fast-day box as data, or None. The fast is in the week after the Shabbat of the sheet."""
+    rows = fast_rows(page_frags(pdf))
+    if not rows:
+        return None
+    words = lambda fs: re.sub(r"\s+", " ", " ".join(f[2] for f in fs if not re.fullmatch(r"[\d:]+", f[2]))).strip()
+    def time_of(fs):
+        m = re.search(r"\d{1,2}:\d{2}", "".join(f[2] for f in sorted(fs, key=lambda f: f[1]) if re.fullmatch(r"[\d:]+", f[2])))
+        return m.group(0) if m else ""
+    title = words(rows[0][1])
+    m = re.match(r"(?:ב?יום )?(" + "|".join(WEEKDAYS) + r")\b[ ,:\-]*(.+)", title)
+    day, name = (m.group(1), m.group(2).strip()) if m else ("", title)
+    out = {"title": name, "day": f"יום {day}" if day else "", "date": "", "start": "", "shacharit": [], "mincha": "", "end": "", "fixed": []}
+    sat = sheet_shabbat(pdf)
+    if sat and day: out["date"] = (sat + timedelta(days=WEEKDAYS.index(day) + 1)).isoformat()
+    for _, fs in rows[1:]:
+        w, t = words(fs), time_of(fs)
+        if not t: continue
+        n = re.search(r"מני?ין\s*'?\s*([א-ט])", w)
+        if re.search(r"תחילת", w): out["start"] = t
+        elif re.search(r"(סוף|צאת|סיום) ה?(צום|תענית)", w): out["end"] = t
+        elif n:
+            i, prev = LETTERS.index(n.group(1)), out["shacharit"][-1:]
+            if prev and LETTERS.index(prev[0]["name"][6]) == i:      # the sheet repeated a letter ("ג'" twice): this is the next one
+                i += 1
+                out["fixed"].append(f"בתיבת הצום מניין {n.group(1)}' כתוב פעמיים; באתר השני ({t}) מופיע כמניין {LETTERS[i]}'")
+            note = "סליחות" if "סליחות" in w else ""
+            out["shacharit"].append({"name": f"מניין {LETTERS[i]}'", "time": t, **({"note": note} if note else {})})
+        elif "מנחה" in w: out["mincha"] = t
+    return out if out["title"] and out["start"] and out["end"] else None
+
+
+def weekday_minyanim(pdf):
+    """Weekday Shacharit and Arvit rows from the "ימי השבוע" box, read by position on the page
+    (plain text extraction scrambles the RTL notes). Returns {} when the layout is not recognised."""
+    frags = page_frags(pdf)
+    box = {f for _, fs in fast_rows(frags) for f in fs}              # the fast-day box is not a note of the row beside it
     row = lambda y0, x0, x1: [f for f in frags if abs(f[0] - y0) < 0.6 and x0 <= f[1] < x1]
     rowtext = lambda y: "".join(f[2] for f in frags if abs(f[0] - y) < 0.6 and f[1] > 470).replace(" ", "")
     labels = sorted({f[0] for f in frags if f[1] > 470 and re.search(r"מני?ין", rowtext(f[0]))}, reverse=True)
@@ -237,7 +304,12 @@ def weekday_minyanim(pdf):
     def note_at(y):
         """The side note of a minyan row, rebuilt by meaning: groups of days and their time,
         e.g. "ב', ה': 5:30" / "ב': 5:40 · ה': 5:50" / "א', ו' בלבד" (the PDF stores it in visual order)."""
-        frs = sorted([f for f in frags if abs(f[0] - y) < 0.35 and 245 <= f[1] < 438], key=lambda f: (-f[1], 0 if f[2].startswith(";") else 1))   # same baseline only
+        near = [f for f in frags if f not in box and abs(f[0] - y) < 4 and 245 <= f[1] < 438]
+        frs = [f for f in near if abs(f[0] - y) < 0.35]               # same baseline only...
+        if not frs and near and "(" in "".join(f[2] for f in near):  # ...unless the note was typed slightly off its row
+            y1 = min({f[0] for f in near}, key=lambda v: abs(v - y))
+            frs = [f for f in near if f[0] == y1]
+        frs.sort(key=lambda f: (-f[1], 0 if f[2].startswith(";") else 1))
         raw = " ".join(f[2] for f in frs)
         raw = re.sub(r"(\d{2})\s*(\d{1,2}:)", r"\2\1", raw)            # "30 5:" -> "5:30"
         raw = re.sub(r"(\d{1,2}:)\s+(\d{2})", r"\1\2", raw)
@@ -257,7 +329,7 @@ def weekday_minyanim(pdf):
         if not groups:
             return ""
         fmt = lambda ds: ", ".join(d + "'" for d in ds)
-        if "בלבד" in raw and not any(t for _, t, _ in groups):
+        if not any(t for _, t, _ in groups) and not any(rc for _, _, rc in groups):   # days without a time: only on those days
             return fmt([d for ds, _, _ in groups for d in ds]) + " בלבד"
         return " · ".join((fmt(ds) + rc + (": " if t else "") if ds else "") + t for ds, t, rc in groups if ds or t)
 
@@ -390,8 +462,16 @@ def main():
         found.update(shabbat_times(pdf))
     except Exception as e:
         print(f"weekday minyanim not read: {e}")
+    found["fast"], fixed = None, []
+    try:
+        found["fast"] = fast_day(pdf)
+        fixed = found["fast"].pop("fixed") if found["fast"] else []
+    except Exception as e:
+        print(f"fast-day box not read: {e}")
+    if not found["fast"] and re.search(r"(תחילת|סוף|צאת)\s+ה?צום", text):
+        fixed = ["בדף יש זמני צום, והם לא נקראו ולא מופיעים באתר"]
     old = unapply_overrides(json.loads(DATA.read_text(encoding="utf-8")) if DATA.exists() else {})
-    found["checks"] = sanity_checks({**old, **found})
+    found["checks"] = sanity_checks({**old, **found}) + fixed
     if found["checks"]: print("CHECKS: " + " | ".join(found["checks"]))
     new = apply_overrides({**old, **found, "source_pdf": pdf.name}, read_overrides())
     if new.get("overridden"): print("OVERRIDES: " + ", ".join(new["overridden"]))

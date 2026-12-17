@@ -193,6 +193,13 @@ async function build(){
       <div class="grid g2"><div class="card"><h2>ליל שבת ובוקר</h2>${dl(sh.friday||[])}</div><div class="card"><h2>אחר הצהריים ומוצאי שבת</h2>${dl(sh.shabbat||[])}</div></div>
       ${sh.note?`<div class="note">${esc(sh.note)}</div>`:''}`});
   }
+  // יום צום מהדף השבועי: עד סוף אותו יום
+  if(sh && sh.fast && sh.fast.date && sh.fast.date>=todayIso){
+    const f=sh.fast;
+    S.push({dur:SEC+2,html:`<div class="eyebrow">${esc(f.day||'')} · ${esc(f.date.slice(8).replace(/^0/,'')+'.'+f.date.slice(5,7).replace(/^0/,''))}</div><h1>צום ${esc(f.title)}</h1>
+      <div class="grid g2"><div class="card"><h2>זמני הצום</h2><div class="wtab">${[['תחילת הצום',f.start],['מנחה',f.mincha],['ערבית וסוף הצום',f.end]].filter(r=>r[1]).map(([n,t])=>`<span>${esc(n)}</span><span></span><b>${esc(t)}</b>`).join('')}</div></div>
+      <div class="card"><h2>שחרית</h2><div class="wtab">${(f.shacharit||[]).map(r=>`<span>${esc(r.name)}</span><span class="nt">${esc(r.note||'')}</span><b>${esc(r.time)}</b>`).join('')}</div></div></div>`});
+  }
   // תפילות בימי חול
   if(sh && Array.isArray(sh.weekday_shacharit)){
     const sc=sh.weekday_shacharit.map(r=>[r.name,r.time,(r.name==="מניין ז'"&&/בלבד/.test(r.note||''))?r.note+' · בחופשות כל יום':r.note]);

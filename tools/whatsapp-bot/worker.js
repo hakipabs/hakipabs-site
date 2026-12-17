@@ -278,6 +278,8 @@ async function answer_(text, who, env) {
       const day = (wd + (has(q, 'מחר') ? 1 : 0)) % 7;
       return day >= 5 ? shabbat_(sh) : weekday_(sh);
     }
+    // "מתי נגמר הצום?": רק כשיש בדף צום קרוב, אחרת השאלה ממשיכה לוועד
+    if (has(q, 'צום', 'הצום', 'תענית', 'עשרה בטבת') && fast_(sh).length) return [...fast_(sh), '', `לפי הדף השבועי. ${SITE}/#tefila`].join('\n');
     // שחרית ביום שישי היא שחרית של חול (ברשימת השבת יש רק שחרית של שבת בבוקר)
     if (has(q, 'שחרית') && has(q, 'שישי') && !has(q, 'שבת')) return weekday_(sh);
     if (has(q, 'חול', 'יום חול', 'שחרית', 'ערבית', 'מניין', 'מנין', 'מניינים') && !has(q, 'שבת', 'שישי', 'ליל שבת')) return weekday_(sh);
@@ -319,8 +321,23 @@ function shabbat_(sh) {
   ].join('\n');
 }
 
-function weekday_(sh) {
+// יום צום מהדף השבועי (data/shabbat.json, fast): מופיע עד סוף אותו יום. בלי צום קרוב: מערך ריק
+function fast_(sh) {
+  const f = sh.fast, today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+  if (!f || !f.date || f.date < today) return [];
   return [
+    `*צום ${f.title}* (${f.day} ${Number(f.date.slice(8))}.${Number(f.date.slice(5, 7))})`,
+    `תחילת הצום: ${f.start}`,
+    ...(f.shacharit && f.shacharit.length ? [`שחרית: ${f.shacharit.map(r => r.time + (r.note ? ` (${r.note})` : '')).join(', ')}`] : []),
+    ...(f.mincha ? [`מנחה: ${f.mincha}`] : []),
+    `ערבית וסוף הצום: ${f.end}`,
+  ];
+}
+
+function weekday_(sh) {
+  const fast = fast_(sh);
+  return [
+    ...(fast.length ? [...fast, ''] : []),
     '*מניינים ביום חול*', '', '*שחרית*',
     lines(sh.weekday_shacharit, r => `${r.name}: ${r.time}${r.note ? ` (${r.note})` : ''}`), '',
     `*מנחה*: ${sh.weekday_mincha || '?'} (מתעדכן לפי השקיעה)`, '',

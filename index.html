@@ -85,6 +85,10 @@ nav a.nav-hi{background:var(--sand-2);color:#5a4718}
 nav a.nav-hi:hover{background:#e9dbb6}
 #wd-shacharit td:first-child,#wd-arvit td:first-child,#wd-shacharit td.time{white-space:nowrap}
 #wd-shacharit td.small{line-height:1.35}
+.fast{margin:0 0 22px;border-inline-start:4px solid var(--sand)}
+.fast h3{margin-bottom:4px}
+.fast .fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 36px;margin-top:10px;align-items:start}
+.fast table{display:table;width:100%}
 .menu-btn{display:none;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
 nav a.nav-donate{background:var(--navy);color:#fff;font-weight:700}
 nav a.nav-donate:hover{background:var(--navy-2)}
@@ -439,6 +443,11 @@ footer a{color:var(--navy)}
     <span class="eyebrow">זמני תפילה</span>
     <h2>ימי חול</h2>
     <p class="lead">שישה מנייני שחרית בכל יום, ומניין שביעי בימים ראשון ושישי ובחופשות; מנחה אחת ומנייני ערבית לאורך הערב. בימים שני וחמישי המניינים הראשונים מקדימים.</p>
+    <div class="card fast" id="fast" hidden>
+      <h3 id="fast-title"></h3>
+      <p class="muted small" style="margin:0">ביום הצום זמני שחרית ומנחה הם אלה, במקום הזמנים הרגילים שבהמשך.</p>
+      <div class="fg"><table id="fast-main"></table><table id="fast-shacharit"></table></div>
+    </div>
     <div class="grid g3">
       <div class="card">
         <h3>שחרית</h3>
@@ -738,6 +747,16 @@ fetch('data/shabbat.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d
       if(notes){ let n=r.note||''; if(r.name==="מניין ז'" && /בלבד/.test(n)) n+=' · בחופשות כל יום'; const c=document.createElement('td'); c.className='muted small'; c.textContent=n; tr.append(c); }
       t.append(tr); }); };
   fillWd('wd-shacharit',d.weekday_shacharit,true); fillWd('wd-arvit',d.weekday_arvit,false); set('kids-time',d.kids_tefila);
+  // יום צום מהדף השבועי: מוצג עד סוף אותו יום
+  const fs=d.fast, fbox=document.getElementById('fast'), iso=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jerusalem'});
+  if(fs&&fbox&&(fs.date?fs.date>=iso:cur===true)){
+    const rows=(id,list)=>{const t=document.getElementById(id); t.innerHTML=''; list.filter(r=>r[1]).forEach(([n,v,note])=>{const tr=document.createElement('tr'); [n,v,note||''].forEach((x,i)=>{const c=document.createElement('td'); if(i===1) c.className='time'; if(i===2) c.className='muted small'; c.textContent=x; tr.append(c);}); t.append(tr);});};
+    const dt=fs.date?` (${fs.date.slice(8).replace(/^0/,'')}.${fs.date.slice(5,7).replace(/^0/,'')})`:'';
+    document.getElementById('fast-title').textContent='צום '+fs.title+(fs.day?' · '+fs.day+dt:'');
+    rows('fast-main',[['תחילת הצום',fs.start],['מנחה',fs.mincha],['ערבית וסוף הצום',fs.end]]);
+    rows('fast-shacharit',(fs.shacharit||[]).map(r=>['שחרית '+r.name,r.time,r.note]));
+    fbox.hidden=false;
+  }
   const greet=(id,data)=>{const box=document.getElementById(id); if(!box) return false; const items=(data&&Array.isArray(data.items))?data.items.filter(Boolean):[]; if(!items.length){box.hidden=true; return false;}
     const text=items.join('   ·   ')+(data.closing?('   ·   '+data.closing):'');
     box.querySelectorAll('.copy').forEach(c=>c.textContent=text);
