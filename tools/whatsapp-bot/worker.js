@@ -61,9 +61,12 @@ async function signatureOk_(raw, header, secret) {
 async function handleUpdate_(body, env) {
   for (const entry of body.entry || []) for (const change of entry.changes || []) {
     const v = change.value || {};
-    const names = Object.fromEntries((v.contacts || []).map(c => [c.wa_id, (c.profile || {}).name || '']));
+    const names = Object.fromEntries((v.contacts || []).map(c => [c.wa_id || c.user_id, (c.profile || {}).name || '']));
     for (const m of v.messages || []) {
       if (m.type === 'reaction') continue;   // אימוג'י על הודעה של הבוט: לא עונים
+      // משתמש עם שם משתמש בוואטסאפ עלול להגיע בלי מספר (from), רק עם מזהה עסקי (from_user_id, BSUID). עונים אליו לפי המזהה
+      const who = m.from || m.from_user_id;
+      if (!who) continue;
       if (await seen_(m.id)) continue;   // מטא לפעמים שולחת את אותה הודעה פעמיים
       if (env.ADMIN_KEY && await adminTook_(env, v, m)) continue;   // עדכון האתר טיפל בהודעה
       if (env.HESED_URL && await hesedTook_(env, v, m)) continue;   // מערך החסד טיפל בהודעה
@@ -71,9 +74,9 @@ async function handleUpdate_(body, env) {
       const text = m.type === 'text' ? (m.text || {}).body || ''
         : tap ? (TOPICS[tap.id] || tap.title || '')
         : '';
-      const reply = text ? await answer_(text, { from: m.from, name: names[m.from] || '' }, env)
+      const reply = text ? await answer_(text, { from: who, name: names[who] || '' }, env)
         : 'אני יודע לענות רק על הודעות כתובות. כתבו "תפריט" כדי לראות מה אפשר לשאול.';
-      await send_(env, m.from, typeof reply === 'string' ? withMenuButton_(reply) : reply);
+      await send_(env, who, typeof reply === 'string' ? withMenuButton_(reply) : reply);
     }
     // הודעה שלא הגיעה ליעדה (למשל קריאה למתנדב שחסם את המספר): נרשמת ביומן של מערך החסד
     const failed = (v.statuses || []).filter(s => s.status === 'failed');
@@ -86,6 +89,9 @@ async function handleUpdate_(body, env) {
 const tapId_ = m => String(m.type === 'interactive' ? (((m.interactive || {}).button_reply || (m.interactive || {}).list_reply || {}).id || '')
   : m.type === 'button' ? ((m.button || {}).payload || '') : '');
 const onlyThis_ = (v, m) => ({ payload: { entry: [{ changes: [{ value: { contacts: (v.contacts || []).filter(c => c.wa_id === m.from), messages: [m] } }] }] } });
+
+// עדכון האתר ומערך החסד מזהים גבאים, רכזים ומתנדבים לפי מספר טלפון. מי שהגיע בלי מספר מקבל הסבר במקום שקט
+const NO_PHONE_ = 'אני לא רואה את מספר הטלפון שלך, כי בוואטסאפ מוגדר אצלך שם משתמש. את הפעולה הזאת אפשר לעשות רק ממספר שמוכר לנו. אפשר לפנות לוועד.';
 
 async function moduleCall_(name, url, key, body, timeoutMs) {
   try {
@@ -108,6 +114,7 @@ async function adminTook_(env, v, m) {
   if (!url) return false;
   const file = m.type === 'image' || m.type === 'document';   // פוסטר, דף שבועי, לוח חג
   if (!file && !tapId_(m).startsWith('a:') && !(m.type === 'text' && ADMIN_TEXT_.test(String((m.text || {}).body || '').trim()))) return false;
+  if (!m.from) { if (file) return false; await send_(env, m.from_user_id, { kind: 'plain', text: NO_PHONE_ }); return true; }
   const res = await moduleCall_('admin', url, env.ADMIN_KEY, onlyThis_(v, m), 25000);
   if (res === 'handled') return true;
   if (res === 'skip') return false;
@@ -125,6 +132,7 @@ let hesedRoles_ = { at: 0, set: null };
 /** true = החסד טיפל בהודעה (או שהיא שלו ונכשלה, והשולח קיבל הודעת תקלה). false = בוט המידע עונה כרגיל. */
 async function hesedTook_(env, v, m) {
   const direct = tapId_(m).startsWith('h:') || (m.type === 'text' && HESED_TEXT_.test(norm((m.text || {}).body)));
+  if (!m.from) { if (!direct) return false; await send_(env, m.from_user_id, { kind: 'plain', text: NO_PHONE_ }); return true; }
   // הודעה רגילה עוברת לחסד רק אם השולח רכז/ת (ייתכן שהוא באמצע פתיחת קריאה). חבר קהילה רגיל לא מחכה ל-Apps Script
   if (!direct && !(await hesedCoordinators_(env)).has(await hmacHex_(env.HESED_KEY || '', String(m.from)))) return false;
   const res = await hesedCall_(env, onlyThis_(v, m));
@@ -161,10 +169,12 @@ async function seen_(id) {
 
 async function send_(env, to, msg) {
   const ver = env.GRAPH_VERSION || 'v23.0';
+  // מספר טלפון (ספרות בלבד) נשלח ב-to; מזהה עסקי (BSUID, למשל US.1349...) נשלח ב-recipient
+  const addr = /^\d+$/.test(String(to)) ? { to } : { recipient: to };
   const post = payload => fetch(`https://graph.facebook.com/${ver}/${env.PHONE_NUMBER_ID}/messages`, {
     method: 'POST',
     headers: { 'authorization': 'Bearer ' + env.WA_TOKEN, 'content-type': 'application/json' },
-    body: JSON.stringify(Object.assign({ messaging_product: 'whatsapp', to }, payload)),
+    body: JSON.stringify(Object.assign({ messaging_product: 'whatsapp', recipient_type: 'individual' }, addr, payload)),
   });
   const asText = t => ({ type: 'text', text: { body: t.slice(0, 4000), preview_url: false } });
   let payload, fallback = null;
