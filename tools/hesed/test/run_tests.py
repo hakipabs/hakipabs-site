@@ -18,11 +18,12 @@ def main():
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(blank.as_uri())
-        for f in (HERE / "fakes.js", ROOT / "hesed.gs", HERE / "tests.js", HERE / "worker_tests.js"):
+        for f in (HERE / "fakes.js", ROOT / "hesed.gs", ROOT / "aliyot.gs", HERE / "tests.js", HERE / "aliyot_tests.js", HERE / "worker_tests.js"):
             pg.add_script_tag(content=f.read_text(encoding="utf-8"))
         if errors:
             print("LOAD ERRORS:", errors); return 1
         results = pg.evaluate("runTests()")
+        results += pg.evaluate("runAliyotTests()")
         results += pg.evaluate("src => runWorkerTests(src)", WORKER.read_text(encoding="utf-8"))
         b.close()
     bad = [r for r in results if not r["ok"]]

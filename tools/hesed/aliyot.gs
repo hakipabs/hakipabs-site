@@ -1,0 +1,488 @@
+/**
+ * רישום העליות: במוצאי שבת הבוט שואל את הגבאים "היית הגבאי השבת?", ומי שעונה כן רושם מי עלה לתורה.
+ *
+ * קובץ נוסף באותו פרויקט Apps Script של מערך החסד (File > + > Script, בשם aliyot). הוא משתמש בפונקציות השליחה
+ * של hesed.gs (reply_, buttons_, template_, phoneKey_...) ובאותו Web App: אין כתובת חדשה ואין סוד חדש ב-Worker.
+ * ה-Worker מעביר לכאן לחיצה על כפתור שהמזהה שלו מתחיל ב-"g:", וכל הודעה ממי שרשום בלשונית "גבאים".
+ * הנתונים (גבאים, שבתות, עליות) נשמרים רק בגיליון פרטי משלהם. בקוד הזה אין שמות, אין מספרים ואין מפתחות.
+ *
+ * הקמה, פעם אחת: setupAliyot (יוצר את הגיליון), למלא את לשונית "גבאים", ואז installAliyotTrigger.
+ * Script property אחד נוסף: ALIYOT_SHEET_ID (נוצר ב-setupAliyot). בלעדיו הקובץ הזה לא עושה כלום.
+ *
+ * הזרימה:
+ *   כל חצי שעה aliyotTick בודק אם השבת יצאה. אחרי צאת השבת: שורה לכל מניין בלשונית "שבתות",
+ *   ותבנית gabbai_checkin לכל גבאי של המניין, עם הכפתורים "כן, הייתי הגבאי" / "לא הייתי"
+ *   הראשון שעונה כן כותב את העולים בהודעה אחת (שם בכל שורה), אחר כך הערות, בודק את הסיכום ולוחץ "שמור"
+ *   כל עלייה היא שורה בלשונית "עליות". גבאי יכול לכתוב "גבאי" כדי לראות מה המצב, ו"גבאי תיקון" כדי לתקן
+ */
+
+const ALIYOT = {
+  tpl: 'gabbai_checkin',
+  sheetTitle: 'עליות לתורה · בית הכנסת הכיפה (פרטי, לגבאים ולוועד)',
+  order: ['כהן', 'לוי', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שביעי', 'מפטיר'],
+  afterHavdala: 30,        // דקות אחרי צאת השבת שבדף השבועי
+  fallbackTime: '21:30',   // כשאין דף שבועי עדכני, וגם במוצאי יום טוב
+  earliest: '07:00',       // לא שולחים הודעה יזומה בלילה
+  latest: '23:00',
+  windowDays: 2,           // אם לא נשלח במוצאי שבת (תקלה, יום טוב): מנסים עד יום שני בערב
+  tickMinutes: 30,
+  maxLines: 14,
+  maxName: 60,
+  maxNotes: 500,
+  claimHours: 6,           // גבאי שהתחיל ולא סיים: אחרי כמה שעות גבאי אחר יכול לקחת
+  stateTtl: 21600,
+  site: 'https://hakipabs.org',
+  tz: 'Asia/Jerusalem',
+};
+
+const ALY_TABS_ = {
+  gab: ['גבאים', ['שם', 'טלפון', 'מניין']],
+  ses: ['שבתות', ['מספר', 'שבת', 'פרשה', 'מניין', 'סטטוס', 'נשלחה ל', 'גבאי', 'טלפון', 'הערות', 'עודכן']],
+  ali: ['עליות', ['מספר שבת', 'שבת', 'פרשה', 'מניין', 'עלייה', 'שם', 'גבאי', 'נרשם']],
+  log: ['יומן', ['זמן', 'טלפון', 'אירוע', 'פרטים']],
+};
+const ALY_ST_ = { wait: 'ממתין', busy: 'בתהליך', saved: 'נרשם' };
+const ALY_ACT_ = 'g:';
+const ALY_RE_ = /^(גבאי|גבאים|עליות)(\s+|$)/;
+const ALY_FIX_RE_ = /^(תיקון|לתקן|תקן)$/;
+const ALY_STOP_RE_ = /^(ביטול|בטל|עצור)$/;
+
+// ---------- הקמה (פעם אחת, ידנית) ----------
+
+function setupAliyot() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ALIYOT_SHEET_ID')) {
+    Logger.log('כבר הוקם. הגיליון: %s', SpreadsheetApp.openById(props.getProperty('ALIYOT_SHEET_ID')).getUrl());
+    return;
+  }
+  const ss = SpreadsheetApp.create(ALIYOT.sheetTitle);
+  Object.keys(ALY_TABS_).forEach(k => {
+    const sh = ss.insertSheet(ALY_TABS_[k][0]);
+    sh.appendRow(ALY_TABS_[k][1]);
+    sh.setFrozenRows(1);
+  });
+  ss.getSheets().filter(s => !Object.keys(ALY_TABS_).some(k => ALY_TABS_[k][0] === s.getName())).forEach(s => ss.deleteSheet(s));
+  ss.getSheetByName(ALY_TABS_.gab[0]).getRange('B:B').setNumberFormat('@');   // טלפון כטקסט, כדי שה-0 בהתחלה לא ייעלם
+  props.setProperty('ALIYOT_SHEET_ID', ss.getId());
+  Logger.log('נוצר גיליון העליות: %s', ss.getUrl());
+  Logger.log('עכשיו: למלא את הלשונית "גבאים" (שם, טלפון, מניין), ואז להריץ installAliyotTrigger');
+}
+
+/** בדיקה כל חצי שעה אם השבת יצאה. הרצה נוספת מחליפה את הקודמת, לא מוסיפה עוד אחת. */
+function installAliyotTrigger() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'aliyotTick').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('aliyotTick').timeBased().everyMinutes(ALIYOT.tickMinutes).create();
+  Logger.log('הותקן. הבוט יפנה לגבאים בכל מוצאי שבת, כחצי שעה עד שעה אחרי צאת השבת.');
+}
+
+/** בדיקה ידנית: מה הבוט היה עושה עכשיו, בלי לשלוח כלום. */
+function aliyotDryRun() {
+  const now = alyNow_(), p = alyParts_(now), sh = alyLastShabbat_(p);
+  const cal = alyCalendar_(sh.ymd);
+  Logger.log('עכשיו %s %s. השבת האחרונה: %s (%s)', p.ymd, p.hm, sh.ymd, cal ? cal.label : 'אין תשובה מ-Hebcal');
+  Logger.log('שעת הפנייה במוצאי שבת: %s', alyThreshold_(sh.ymd));
+  Logger.log('האם שולחים עכשיו: %s', alyMaySend_(p, sh, cal) ? 'כן' : 'לא');
+  alyGabbaim_().forEach(g => Logger.log('גבאי: %s · %s', g.name, g.minyan));
+}
+
+// ---------- השעון: הפנייה היזומה במוצאי שבת ----------
+
+function aliyotTick() {
+  if (!props_('ALIYOT_SHEET_ID')) return;
+  try { alyTick_(alyNow_()); } catch (e) { alyLog_('', 'שגיאה בפנייה השבועית', String((e && e.stack) || e)); }
+}
+
+function alyNow_() { return new Date(); }
+
+/** השעה והתאריך בישראל, בלי תלות באזור הזמן של הפרויקט. dow: 0 = ראשון ... 6 = שבת */
+function alyParts_(d) {
+  const s = Utilities.formatDate(d, ALIYOT.tz, 'yyyy-MM-dd HH:mm');
+  const ymd = s.slice(0, 10);
+  return { ymd, hm: s.slice(11), dow: alyDow_(ymd) };
+}
+function alyDow_(ymd) { const a = ymd.split('-').map(Number); return new Date(Date.UTC(a[0], a[1] - 1, a[2])).getUTCDay(); }
+function alyAddDays_(ymd, n) {
+  const a = ymd.split('-').map(Number);
+  return new Date(Date.UTC(a[0], a[1] - 1, a[2] + n)).toISOString().slice(0, 10);
+}
+function alyDaysBetween_(from, to) { return Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000); }
+function alyLastShabbat_(p) {
+  const back = (p.dow + 1) % 7;                        // שבת 0, ראשון 1, שני 2 ...
+  return { ymd: alyAddDays_(p.ymd, -back), back };
+}
+function alyShort_(ymd) { const a = String(ymd).split('-'); return a.length === 3 ? `${Number(a[2])}.${Number(a[1])}` : String(ymd); }
+
+function alyTick_(now) {
+  const p = alyParts_(now), sh = alyLastShabbat_(p);
+  if (sh.back > ALIYOT.windowDays) return 'outside';
+  if (p.hm < ALIYOT.earliest || p.hm > ALIYOT.latest) return 'night';
+  if (alySessions_().some(s => s.ymd === sh.ymd && s.sent !== '')) return 'sent';   // כבר נשלח לשבת הזו
+  const cal = alyCalendar_(sh.ymd);
+  if (!alyMaySend_(p, sh, cal)) return 'quiet';
+  const gabbaim = alyGabbaim_();
+  if (!gabbaim.length) return 'no gabbaim';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let todo;
+  try {
+    const ses = alyEnsure_(sh.ymd, cal.label, gabbaim).filter(s => s.sent === '');
+    ses.forEach(s => alySet_(s, 'sent', 0));           // מסמנים לפני השליחה: תקלה באמצע לא תשלח לכולם פעמיים
+    todo = ses;
+  } finally { lock.releaseLock(); }
+  todo.forEach(s => {
+    const to = s.status === ALY_ST_.wait ? gabbaim.filter(g => g.minyan === s.minyan) : [];   // מניין שכבר נרשם ידנית לא מקבל פנייה
+    const res = waSendAll_(to.map(g => [g.phone, template_(ALIYOT.tpl, [firstName_(g.name), s.label, s.minyan],
+      [ALY_ACT_ + 'yes:' + s.id, ALY_ACT_ + 'no:' + s.id])]));
+    res.forEach((r, i) => { if (!r.ok) alyLog_(to[i].phone, `הפנייה לשבת ${s.ymd} לא נשלחה`, `${r.code} ${r.err}`); });
+    alySet_(s, 'sent', res.filter(r => r.ok).length);
+    alyLog_('', `פנייה לגבאים: ${s.minyan}`, `שבת ${s.ymd}, נשלחה ל-${res.filter(r => r.ok).length} מתוך ${to.length}`);
+  });
+  return 'done';
+}
+
+/** true = מותר לפנות עכשיו לגבאים. בלי תשובה מ-Hebcal לא שולחים (אולי יום טוב), והבדיקה הבאה תנסה שוב. */
+function alyMaySend_(p, sh, cal) {
+  if (!cal) return false;
+  const holy = ymd => cal.yomtov.indexOf(ymd) >= 0;
+  const tomorrow = alyAddDays_(p.ymd, 1);
+  if (sh.back === 0) return !holy(tomorrow) && p.hm >= alyThreshold_(sh.ymd);          // שבת עצמה: רק אחרי צאת השבת
+  if (holy(p.ymd)) return !holy(tomorrow) && p.hm >= ALIYOT.fallbackTime;             // יום טוב: רק במוצאי החג
+  if (holy(tomorrow)) return p.hm < '15:00';                                           // ערב יום טוב: עד הצהריים
+  return true;
+}
+
+/** השעה שממנה פונים במוצאי שבת: צאת השבת מהדף השבועי שבאתר + חצי שעה, או 21:30 אם הדף לא של השבוע הזה. */
+function alyThreshold_(shabbatYmd) {
+  try {
+    const r = UrlFetchApp.fetch(ALIYOT.site + '/data/shabbat.json', { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return ALIYOT.fallbackTime;
+    const j = JSON.parse(r.getContentText());
+    const up = String(j.source_pdf || '').match(/(\d{4}-\d{2}-\d{2})/);
+    const age = up ? alyDaysBetween_(up[1], shabbatYmd) : -1;
+    const m = String(j.havdala || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (age < 0 || age > 7 || !m) return ALIYOT.fallbackTime;
+    const mins = Number(m[1]) * 60 + Number(m[2]) + ALIYOT.afterHavdala;
+    if (mins < 16 * 60 || mins > 22 * 60) return ALIYOT.fallbackTime;                  // שעה לא הגיונית לצאת שבת
+    return String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+  } catch (e) { return ALIYOT.fallbackTime; }
+}
+
+/** מ-Hebcal: שם השבת (פרשה או חג) והימים שהם יום טוב, משבת ועד שלושה ימים אחריה. null = אין תשובה. */
+function alyCalendar_(shabbatYmd) {
+  const cache = CacheService.getScriptCache(), key = 'aly:cal:' + shabbatYmd;
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  try {
+    const r = UrlFetchApp.fetch(`https://www.hebcal.com/hebcal?v=1&cfg=json&maj=on&s=on&i=on&leyning=off&start=${shabbatYmd}&end=${alyAddDays_(shabbatYmd, 3)}`,
+      { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return null;
+    const items = JSON.parse(r.getContentText()).items;
+    if (!Array.isArray(items)) return null;
+    const day = it => String(it.date || '').slice(0, 10);
+    const on = items.filter(it => day(it) === shabbatYmd);
+    const par = on.find(it => it.category === 'parashat'), hol = on.find(it => it.category === 'holiday');
+    const cal = { label: clean_((par && par.hebrew) || (hol && hol.hebrew) || alyShort_(shabbatYmd), 60),
+      yomtov: items.filter(it => it.yomtov === true).map(day) };
+    cache.put(key, JSON.stringify(cal), 21600);
+    return cal;
+  } catch (e) { return null; }
+}
+
+// ---------- כניסה: הודעה אחת מה-Worker ----------
+
+/** true = ההודעה שייכת לרישום העליות וטופלה כאן. */
+function alyMessage_(m) {
+  if (!props_('ALIYOT_SHEET_ID')) return false;
+  const from = String(m.from || '');
+  if (!from) return false;
+  let text = '', action = '';
+  if (m.type === 'text') text = String((m.text && m.text.body) || '').trim();
+  else if (m.type === 'button') action = String((m.button && (m.button.payload || m.button.text)) || '');
+  else if (m.type === 'interactive') {
+    const r = (m.interactive && (m.interactive.button_reply || m.interactive.list_reply)) || {};
+    action = String(r.id || '');
+  }
+  if (action) {
+    if (!action.startsWith(ALY_ACT_)) return false;
+    alyAction_(from, action.slice(ALY_ACT_.length));
+    return true;
+  }
+  const st = alyState_(from);
+  if (!text) {                                          // תמונה, הקלטה: רק גבאי באמצע רישום מקבל תשובה מכאן
+    if (!st) return false;
+    reply_(from, 'כאן אני קורא רק הודעות טקסט. אפשר להמשיך, או לכתוב "ביטול".');
+    return true;
+  }
+  const t = norm_(text);
+  if (ALY_RE_.test(t)) {
+    const me = alyMine_(from);
+    if (!me.length) return false;                       // מי שאינו גבאי: בוט המידע עונה כרגיל
+    const rest = t.replace(/^\S+\s*/, '');
+    if (ALY_FIX_RE_.test(rest)) alyFixLatest_(from, me);
+    else alyStatus_(from, me);
+    return true;
+  }
+  if (!st) return false;
+  alyStep_(from, st, text);
+  return true;
+}
+
+function alyAction_(from, action) {
+  const i = action.indexOf(':');
+  const kind = i < 0 ? action : action.slice(0, i), id = i < 0 ? '' : action.slice(i + 1);
+  const me = alyMine_(from);
+  if (!me.length) return reply_(from, 'הרישום הזה פתוח רק לגבאים. אם את/ה גבאי/ת, אפשר לפנות לוועד.');
+  switch (kind) {
+    case 'yes': return alyClaim_(from, me, id, false);
+    case 'fix': return alyClaim_(from, me, id, true);
+    case 'no': alyLog_(from, 'לא היה גבאי', `שבת מספר ${id}`); return reply_(from, 'תודה, שבוע טוב!');
+    case 'nonotes': return alyNotes_(from, '');
+    case 'save': return alySave_(from, me);
+    case 'redo': return alyRedo_(from);
+    case 'abort': return alyAbort_(from);
+  }
+  return alyStatus_(from, me);
+}
+
+// ---------- הרישום עצמו ----------
+
+/** גבאי לוקח את הרישום של מניין אחד בשבת אחת. fix = לפתוח מחדש רישום שכבר נשמר. */
+function alyClaim_(from, me, id, fix) {
+  let ses, outcome;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ses = alySession_(id);
+    const fresh = ses && ses.updated instanceof Date && (alyNow_() - ses.updated) < ALIYOT.claimHours * 3600000;
+    if (!ses) outcome = 'missing';
+    else if (ses.status === ALY_ST_.saved && !fix) outcome = 'saved';
+    else if (ses.status === ALY_ST_.busy && ses.phone !== from && fresh) outcome = 'busy';
+    else if (fix && ses.status === ALY_ST_.wait) outcome = 'nothing';
+    else {
+      // רישום שכבר נשמר ונפתח לתיקון: זוכרים מי רשם אותו, כדי להחזיר אם התיקון יבוטל
+      const wasSaved = ses.status === ALY_ST_.saved || (ses.status === ALY_ST_.busy && alyAliyot_(ses.id).length > 0);
+      const prev = wasSaved ? { gabbai: ses.gabbai, phone: ses.phone } : null;
+      alySet_(ses, 'gabbai', me[0].name); alySet_(ses, 'phone', from);
+      alySet_(ses, 'status', ALY_ST_.busy);
+      alySet_(ses, 'updated', alyNow_());
+      alyPutState_(from, { id: ses.id, step: 'names', fix: wasSaved, prev });
+      outcome = 'go';
+    }
+  } finally { lock.releaseLock(); }
+  const what = ses ? `${ses.minyan}, שבת ${ses.label}` : '';
+  switch (outcome) {
+    case 'missing': return reply_(from, 'לא מצאתי את השבת הזו. כתבו "גבאי" כדי לראות מה פתוח.');
+    case 'saved': return buttons_(from, `הרישום של ${what} כבר נשמר (${ses.gabbai}). תודה!`, [[ALY_ACT_ + 'fix:' + ses.id, 'לתקן את הרישום']]);
+    case 'busy': return reply_(from, `${ses.gabbai} כבר רושם/ת את ${what}. תודה!`);
+    case 'nothing': return alyClaim_(from, me, id, false);
+  }
+  alyLog_(from, fix ? 'תיקון רישום' : 'התחלת רישום', what);
+  return alyAskNames_(from, ses);
+}
+
+function alyAskNames_(from, ses) {
+  return reply_(from, `מי עלה לתורה? (${ses.minyan}, שבת ${ses.label})\n\n` +
+    'כתבו בהודעה אחת, שם בכל שורה, לפי הסדר:\n' + ALIYOT.order.join('\n') + '\n\n' +
+    'עלייה נוספת כותבים עם השם שלה, למשל:\nהוספה: דוד לוי\n\nלעצירה: ביטול');
+}
+
+function alyStep_(from, st, text) {
+  if (ALY_STOP_RE_.test(norm_(text))) return alyAbort_(from);
+  if (st.step === 'names') {
+    const parsed = alyParse_(text);
+    if (parsed.error) return reply_(from, parsed.error);
+    st.aliyot = parsed.list; st.step = 'notes';
+    alyPutState_(from, st);
+    return buttons_(from, `קיבלתי ${parsed.list.length} עולים.\n\nיש הערות לשבת הזו? למשל: בר מצווה, חתן, אורח, מי הגביה וגלל.\nכתבו אותן, או לחצו "אין הערות".`,
+      [[ALY_ACT_ + 'nonotes', 'אין הערות']]);
+  }
+  if (st.step === 'notes') return alyNotes_(from, text);
+  return alyConfirm_(from, st, 'כדי לסיים לחצו "שמור". לשינוי: "לתקן".\n\n');
+}
+
+/** רשימת העולים מהודעה אחת. שורה בלי שם עלייה מקבלת את העלייה הבאה לפי הסדר; "הוספה: שם" נשארת כמו שנכתבה. */
+function alyParse_(text) {
+  let lines = String(text || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (lines.length === 1 && /[,،]/.test(lines[0])) lines = lines[0].split(/[,،]/).map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return { error: 'לא מצאתי שמות. כתבו שם בכל שורה, לפי סדר העליות.' };
+  if (lines.length > ALIYOT.maxLines) return { error: `זה יותר מ-${ALIYOT.maxLines} שורות. כתבו רק את העולים, שם בכל שורה. הערות יבואו בשלב הבא.` };
+  const rows = lines.map(l => {
+    l = l.replace(/^\d{1,2}[.)]\s*/, '');
+    // "הגבהה: דוד" (כל שם עלייה, עם נקודתיים), או "מפטיר - דוד" (מקף רק אחרי שם עלייה מוכר, כי מקף יש גם בשמות)
+    let m = l.match(/^([^:]{1,20}?)\s*:\s*(.*)$/);
+    if (!m) { m = l.match(/^(\S+(?: \d)?) [-–] (.+)$/); if (m && ALIYOT.order.indexOf(m[1]) < 0 && !/^הוספה/.test(m[1])) m = null; }
+    return m ? { label: clean_(m[1], 20), name: clean_(m[2], ALIYOT.maxName) } : { label: '', name: clean_(l, ALIYOT.maxName) };
+  });
+  const used = rows.map(r => r.label).filter(Boolean);
+  const free = ALIYOT.order.filter(a => used.indexOf(a) < 0);
+  const plain = rows.filter(r => !r.label);
+  // יותר שורות מעליות: האחרונה היא המפטיר, ומה שבין שביעי למפטיר הוספות
+  const extra = Math.max(0, plain.length - free.length);
+  const maftirLast = extra > 0 && free[free.length - 1] === 'מפטיר';
+  let n = 0;
+  plain.forEach((r, i) => {
+    if (maftirLast && i === plain.length - 1) r.label = 'מפטיר';
+    else if (i < free.length - (maftirLast ? 1 : 0)) r.label = free[i];
+    else r.label = 'הוספה' + (extra > 1 ? ' ' + (++n) : '');
+  });
+  const list = rows.filter(r => r.name && !/^[-–.]+$/.test(r.name) && !/^(אין|ללא)$/.test(r.name)).map(r => [r.label, r.name]);
+  if (!list.length) return { error: 'לא מצאתי שמות. כתבו שם בכל שורה, לפי סדר העליות.' };
+  return { list };
+}
+
+function alyNotes_(from, text) {
+  const st = alyState_(from);
+  if (!st || !st.aliyot) return reply_(from, 'אין רישום פתוח. כתבו "גבאי" כדי להתחיל.');
+  st.notes = clean_(text, ALIYOT.maxNotes); st.step = 'confirm';
+  alyPutState_(from, st);
+  return alyConfirm_(from, st, '');
+}
+
+function alyConfirm_(from, st, head) {
+  const ses = alySession_(st.id);
+  if (!ses) { alyClearState_(from); return reply_(from, 'לא מצאתי את השבת הזו. כתבו "גבאי" כדי להתחיל מחדש.'); }
+  return buttons_(from, head + `*לבדיקה לפני שמירה*\n${ses.minyan} · שבת ${ses.label} (${alyShort_(ses.ymd)})\n\n` +
+    st.aliyot.map(a => `${a[0]}: ${a[1]}`).join('\n') + `\n\nהערות: ${st.notes || 'אין'}`,
+    [[ALY_ACT_ + 'save', 'שמור'], [ALY_ACT_ + 'redo', 'לתקן'], [ALY_ACT_ + 'abort', 'ביטול']]);
+}
+
+function alyRedo_(from) {
+  const st = alyState_(from), ses = st && alySession_(st.id);
+  if (!ses) return reply_(from, 'אין רישום פתוח. כתבו "גבאי" כדי להתחיל.');
+  st.step = 'names'; delete st.aliyot; delete st.notes;
+  alyPutState_(from, st);
+  return alyAskNames_(from, ses);
+}
+
+function alySave_(from, me) {
+  const st = alyState_(from);
+  if (!st || st.step !== 'confirm' || !st.aliyot) return reply_(from, 'אין רישום שמחכה לשמירה. כתבו "גבאי" כדי לראות מה פתוח.');
+  let ses, ok = false;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ses = alySession_(st.id);
+    // רק מי שמחזיק ברישום שומר. גבאי אחר שלקח אותו בינתיים (אחרי 6 שעות) הוא הקובע
+    if (ses && ses.status === ALY_ST_.busy && ses.phone === from) {
+      const sh = alyTab_('ali'), now = alyNow_();
+      const data = sh.getDataRange().getValues();
+      for (let r = data.length - 1; r >= 1; r--) if (String(data[r][0]) === ses.id) sh.deleteRow(r + 1);   // תיקון מחליף את הרישום הקודם
+      st.aliyot.forEach(a => sh.appendRow([Number(ses.id), ses.ymd, ses.label, ses.minyan, a[0], a[1], me[0].name, now]));
+      alySet_(ses, 'notes', st.notes || ''); alySet_(ses, 'status', ALY_ST_.saved); alySet_(ses, 'updated', now);
+      ok = true;
+    }
+  } finally { lock.releaseLock(); }
+  alyClearState_(from);
+  if (!ok) return reply_(from, 'הרישום הזה כבר לא פתוח על שמך, ולא שמרתי. כתבו "גבאי" כדי לראות מה המצב.');
+  alyLog_(from, st.fix ? 'רישום תוקן' : 'רישום נשמר', `${ses.minyan}, שבת ${ses.ymd}, ${st.aliyot.length} עולים`);
+  return reply_(from, `נשמר ✅ ${st.aliyot.length} עולים, ${ses.minyan}, שבת ${ses.label}.\nתודה ${firstName_(me[0].name)}!\n\nלתיקון: גבאי תיקון`);
+}
+
+/** עצירה באמצע: רישום חדש חוזר ל"ממתין" (גבאי אחר יכול לקחת), תיקון משאיר את מה שנשמר קודם. */
+function alyAbort_(from) {
+  const st = alyState_(from);
+  alyClearState_(from);
+  if (!st) return reply_(from, 'אין רישום פתוח.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ses = alySession_(st.id);
+    if (ses && ses.status === ALY_ST_.busy && ses.phone === from) {
+      const prev = st.fix ? (st.prev || {}) : {};
+      alySet_(ses, 'status', st.fix ? ALY_ST_.saved : ALY_ST_.wait);
+      alySet_(ses, 'gabbai', prev.gabbai || ''); alySet_(ses, 'phone', prev.phone || '');
+      alySet_(ses, 'updated', alyNow_());
+    }
+  } finally { lock.releaseLock(); }
+  return reply_(from, st.fix ? 'בוטל. הרישום הקודם נשאר כמו שהיה.' : 'בוטל, לא שמרתי כלום. כדי להתחיל שוב: גבאי');
+}
+
+// ---------- "גבאי": מה המצב, ותיקון ----------
+
+function alyLatest_(me) {
+  const p = alyParts_(alyNow_()), sh = alyLastShabbat_(p);
+  let all = alySessions_().filter(s => s.ymd === sh.ymd);
+  // פנייה ידנית לפני שהשעון רץ (או כשהוא לא מותקן): פותחים את השבת האחרונה, אבל לא בשבת עצמה
+  if (!all.length && sh.back > 0) {
+    const cal = alyCalendar_(sh.ymd) || { label: alyShort_(sh.ymd) };
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { all = alyEnsure_(sh.ymd, cal.label, alyGabbaim_()); } finally { lock.releaseLock(); }
+  }
+  const mine = me.map(g => g.minyan);
+  return { all, mine: all.filter(s => mine.indexOf(s.minyan) >= 0) };
+}
+
+function alyStatus_(from, me) {
+  const l = alyLatest_(me);
+  const help = '\n\nגבאי: המצב של השבת האחרונה\nגבאי תיקון: לתקן רישום שנשמר';
+  if (!l.all.length) return reply_(from, 'עוד אין שבת פתוחה לרישום. במוצאי שבת תגיע אליך הודעה.' + help);
+  const line = s => `• ${s.minyan}: ${s.status}${s.gabbai ? ` (${s.gabbai})` : ''}`;
+  const open = l.mine.filter(s => s.status !== ALY_ST_.saved).slice(0, 3);
+  const text = `*רישום העליות*\nשבת ${l.all[0].label} (${alyShort_(l.all[0].ymd)})\n` + l.all.map(line).join('\n') + help;
+  if (!open.length) return reply_(from, text);
+  return buttons_(from, text, open.map(s => [ALY_ACT_ + 'yes:' + s.id, open.length === 1 ? 'לרשום עכשיו' : clean_(s.minyan, 20)]));
+}
+
+function alyFixLatest_(from, me) {
+  const saved = alyLatest_(me).mine.filter(s => s.status === ALY_ST_.saved);
+  if (!saved.length) return reply_(from, 'אין רישום שמור לשבת האחרונה במניין שלך. כתבו "גבאי" כדי לראות מה פתוח.');
+  if (saved.length === 1) return alyClaim_(from, me, saved[0].id, true);
+  return buttons_(from, 'איזה רישום לתקן?', saved.slice(0, 3).map(s => [ALY_ACT_ + 'fix:' + s.id, clean_(s.minyan, 20)]));
+}
+
+// ---------- גיליון ----------
+
+function alySs_() {
+  const id = props_('ALIYOT_SHEET_ID');
+  if (!id) throw new Error('ALIYOT_SHEET_ID חסר. להריץ setupAliyot');
+  return SpreadsheetApp.openById(id);
+}
+function alyTab_(key) { return alySs_().getSheetByName(ALY_TABS_[key][0]); }
+function alyRows_(key) { return alyTab_(key).getDataRange().getValues().slice(1); }
+
+/** תא של תאריך חוזר מהגיליון כ-Date; כאן הוא תמיד טקסט yyyy-MM-dd */
+function alyYmd_(v) { return v instanceof Date ? Utilities.formatDate(v, ALIYOT.tz, 'yyyy-MM-dd') : String(v || '').trim(); }
+
+function alyGabbaim_() {
+  return alyRows_('gab').map(r => ({ name: String(r[0] || '').trim(), phone: phoneKey_(r[1]), minyan: clean_(r[2], 40) }))
+    .filter(g => g.phone && g.minyan);
+}
+function alyMine_(phone) { return alyGabbaim_().filter(g => g.phone === phone); }
+
+/** לרשימה שה-Worker שומר לכמה דקות: רק חתימה (HMAC) של כל מספר, לא המספר עצמו. */
+function alyGabbaiKeys_(key) {
+  if (!props_('ALIYOT_SHEET_ID')) return [];
+  return alyGabbaim_().map(g => g.phone).filter((p, i, a) => a.indexOf(p) === i).map(p =>
+    Utilities.computeHmacSha256Signature(p, key).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''));
+}
+
+const ALY_COL_ = { status: 5, sent: 6, gabbai: 7, phone: 8, notes: 9, updated: 10 };
+function alySesFromRow_(r, i) {
+  return { row: i + 2, id: String(r[0]), ymd: alyYmd_(r[1]), label: String(r[2] || ''), minyan: String(r[3] || ''), status: String(r[4] || ''),
+    sent: r[5] === '' || r[5] == null ? '' : Number(r[5]), gabbai: String(r[6] || ''), phone: phoneKey_(r[7]), notes: String(r[8] || ''), updated: r[9] };
+}
+function alySessions_() { return alyRows_('ses').map(alySesFromRow_).filter(s => s.id); }
+function alySession_(id) { return alySessions_().find(s => s.id === String(id)) || null; }
+function alySet_(ses, field, value) { alyTab_('ses').getRange(ses.row, ALY_COL_[field]).setValue(value); ses[field] = value; }
+function alyAliyot_(id) { return alyRows_('ali').filter(r => String(r[0]) === String(id)); }
+
+/** שורה לכל מניין שיש לו גבאי, לשבת אחת. מחזיר את כל השורות של השבת (גם כאלה שכבר היו). קוראים לזה בתוך נעילה. */
+function alyEnsure_(ymd, label, gabbaim) {
+  const have = alySessions_();
+  let next = have.reduce((mx, s) => Math.max(mx, Number(s.id) || 0), 0);
+  const minyanim = gabbaim.map(g => g.minyan).filter((m, i, a) => a.indexOf(m) === i);
+  minyanim.filter(m => !have.some(s => s.ymd === ymd && s.minyan === m))
+    .forEach(m => alyTab_('ses').appendRow([++next, ymd, label, m, ALY_ST_.wait, '', '', '', '', alyNow_()]));
+  return alySessions_().filter(s => s.ymd === ymd);
+}
+
+function alyLog_(phone, event, details) {
+  try { alyTab_('log').appendRow([alyNow_(), phone || '', event, String(details || '').slice(0, 500)]); } catch (e) { Logger.log('%s %s %s', phone, event, details); }
+}
+
+// ---------- מצב שיחה עם גבאי באמצע רישום ----------
+
+function alyState_(phone) { const s = CacheService.getScriptCache().get('aly:st:' + phone); return s ? JSON.parse(s) : null; }
+function alyPutState_(phone, st) { CacheService.getScriptCache().put('aly:st:' + phone, JSON.stringify(st), ALIYOT.stateTtl); }
+function alyClearState_(phone) { CacheService.getScriptCache().remove('aly:st:' + phone); }

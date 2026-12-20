@@ -4,6 +4,7 @@
 //
 // למספר יש Webhook אחד, ולכן ה-Worker הזה הוא גם הנתב: מה ששייך למערך החסד עובר ל-Apps Script
 // של החסד (tools/hesed/hesed.gs), שעונה "handled" (טיפלתי) או "skip" (לא שלי). כל השאר נענה כאן.
+// באותו Apps Script יושב גם רישום העליות של הגבאים (tools/hesed/aliyot.gs): כפתורי "g:" והודעות של גבאים.
 // באותה שיטה, הודעה שמתחילה ב"אתר", תמונה או קובץ עוברים לעדכון האתר (tools/site-admin/site-admin.gs), שבודק שם מי השולח.
 //
 // סודות (Workers > Settings > Variables and Secrets):
@@ -131,14 +132,15 @@ let hesedRoles_ = { at: 0, set: null };
 
 /** true = החסד טיפל בהודעה (או שהיא שלו ונכשלה, והשולח קיבל הודעת תקלה). false = בוט המידע עונה כרגיל. */
 async function hesedTook_(env, v, m) {
-  const direct = tapId_(m).startsWith('h:') || (m.type === 'text' && HESED_TEXT_.test(norm((m.text || {}).body)));
+  const tap = tapId_(m), aliyot = tap.startsWith('g:');   // "g:" = רישום העליות של הגבאים, באותו Apps Script
+  const direct = aliyot || tap.startsWith('h:') || (m.type === 'text' && HESED_TEXT_.test(norm((m.text || {}).body)));
   if (!m.from) { if (!direct) return false; await send_(env, m.from_user_id, { kind: 'plain', text: NO_PHONE_ }); return true; }
-  // הודעה רגילה עוברת לחסד רק אם השולח רכז/ת (ייתכן שהוא באמצע פתיחת קריאה). חבר קהילה רגיל לא מחכה ל-Apps Script
+  // הודעה רגילה עוברת לשם רק אם השולח רכז/ת או גבאי (ייתכן שהוא באמצע פתיחת קריאה או רישום עליות). חבר קהילה רגיל לא מחכה ל-Apps Script
   if (!direct && !(await hesedCoordinators_(env)).has(await hmacHex_(env.HESED_KEY || '', String(m.from)))) return false;
   const res = await hesedCall_(env, onlyThis_(v, m));
   if (res === 'handled') return true;
   if (res === 'skip' || !direct) return false;   // "לא שלי", או רכז כשהחסד לא זמין: בוט המידע עונה
-  await send_(env, m.from, { kind: 'plain', text: 'תקלה זמנית במערך החסד. נסו שוב בעוד דקה.' });
+  await send_(env, m.from, { kind: 'plain', text: aliyot ? 'תקלה זמנית ברישום העליות. נסו שוב בעוד דקה.' : 'תקלה זמנית במערך החסד. נסו שוב בעוד דקה.' });
   return true;
 }
 
@@ -152,7 +154,7 @@ async function hesedCoordinators_(env) {
   let list = null;
   try {
     const j = JSON.parse(await hesedCall_(env, { op: 'roles' }, 8000));
-    if (Array.isArray(j.coordinators)) list = j.coordinators;
+    if (Array.isArray(j.coordinators)) list = j.coordinators.concat(Array.isArray(j.gabbaim) ? j.gabbaim : []);
   } catch (e) { console.log('hesed roles failed', e && e.message || e); }
   hesedRoles_ = list ? { at: now, set: new Set(list) }
     : { at: now - (HESED_ROLES_TTL - 60) * 1000, set: hesedRoles_.set || new Set() };

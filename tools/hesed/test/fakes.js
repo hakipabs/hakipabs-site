@@ -6,6 +6,7 @@
     const sh = {
       _data: data, name,
       appendRow(r) { data.push(r.slice()); },
+      deleteRow(r) { data.splice(r - 1, 1); },
       getDataRange() { return { getValues: () => data.map(r => r.slice()) }; },
       getRange(row, col, nr = 1, nc = 1) {
         return {
@@ -18,11 +19,15 @@
     return sh;
   }
   window.__sheets = sheets;
-  window.__resetSheets = function (tabs) {
-    Object.keys(sheets).forEach(k => delete sheets[k]);
-    Object.values(tabs).forEach(([name, header]) => { sheets[name] = makeSheet(name); sheets[name].appendRow(header); });
+  // A second spreadsheet (the gabbaim's aliyot sheet) lives under its own id; without an id it is the hesed sheet
+  const books = {};
+  window.__books = books;
+  window.__resetSheets = function (tabs, id) {
+    const target = id ? (books[id] = {}) : sheets;
+    Object.keys(target).forEach(k => delete target[k]);
+    Object.values(tabs).forEach(([name, header]) => { target[name] = makeSheet(name); target[name].appendRow(header); });
   };
-  window.SpreadsheetApp = { openById: () => ({ getSheetByName: n => sheets[n] }) };
+  window.SpreadsheetApp = { openById: id => ({ getSheetByName: n => (books[id] || sheets)[n] }) };
 
   const props = { HESED_SHEET_ID: 'sheet1', FORWARD_KEY: 'k123', WA_TOKEN: 'tok', WA_PHONE_ID: 'pid' };
   window.PropertiesService = { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) };
@@ -78,6 +83,12 @@
   }
   window.Utilities = {
     getUuid: () => '0000-1111',
+    // Like Apps Script for the one pattern in use: 'yyyy-MM-dd HH:mm' in a named time zone
+    formatDate: (d, tz, fmt) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
+      return fmt.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute);
+    },
     // Like Apps Script: an array of signed bytes (-128..127)
     computeHmacSha256Signature: (value, key) => hmac(value, key).map(b => (b > 127 ? b - 256 : b)),
   };
@@ -92,8 +103,18 @@
     const json = code ? { error: { code, message: 'fake error ' + code } } : { messages: [{ id: 'wamid.x' }] };
     return { getResponseCode: () => (code ? 400 : 200), getContentText: () => JSON.stringify(json) };
   }
+  // Reads the aliyot module makes: Hebcal (the week's portion and holidays) and the site's weekly sheet
+  window.__fetched = [];
+  window.__hebcalItems = [];
+  window.__hebcalDown = false;
+  window.__shabbatJson = null;
+  const json = (code, obj) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(obj) });
   window.UrlFetchApp = {
-    fetch: (url, params) => respond(params),
+    fetch: (url, params) => {
+      if (String(url).includes('hebcal.com')) { window.__fetched.push(url); return window.__hebcalDown ? json(500, {}) : json(200, { items: window.__hebcalItems }); }
+      if (String(url).includes('/data/shabbat.json')) { window.__fetched.push(url); return window.__shabbatJson ? json(200, window.__shabbatJson) : json(404, {}); }
+      return respond(params);
+    },
     fetchAll: reqs => reqs.map(respond),
   };
 })();

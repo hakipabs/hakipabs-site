@@ -20,6 +20,8 @@
  *   בסיום המתנדב לוחץ "סיימתי" (או כותב "חסד בוצע 12") -> הקריאה מסומנת "בוצעה" והרכז מקבל עדכון
  *   מתנדבים נרשמים בעצמם: כותבים "חסד" ולוחצים "להצטרף כמתנדב/ת". להסרה: "הסר"
  *   ("הצטרפות" לבדה שייכת לבוט המידע: קבוצות הוואטסאפ והמייל)
+ *
+ * באותו פרויקט יכול לשבת גם aliyot.gs (רישום העליות של הגבאים). הוא מקבל כל הודעה לפני החסד, דרך אותו doPost.
  */
 
 const HESED = {
@@ -79,7 +81,8 @@ function doPost(e) {
   const key = props_('FORWARD_KEY');
   if (!key || body.k !== key) return out_('forbidden');
   try {
-    if (body.op === 'roles') return out_(JSON.stringify({ coordinators: coordinatorKeys_(key) }));
+    if (body.op === 'roles') return out_(JSON.stringify({ coordinators: coordinatorKeys_(key),
+      gabbaim: typeof alyGabbaiKeys_ === 'function' ? alyGabbaiKeys_(key) : [] }));
     return out_(handleWebhook_(body.payload) ? 'handled' : 'skip');
   } catch (err) {
     log_('', 'שגיאה', String((err && err.stack) || err));
@@ -108,7 +111,16 @@ function handleWebhook_(p) {
       const cache = CacheService.getScriptCache();
       if (cache.get('mid:' + m.id)) { handled = true; return; }   // מטא שולחים לפעמים את אותה הודעה פעמיים
       cache.put('mid:' + m.id, '1', 21600);
-      if (handleMessage_(m, names[m.from] || '')) handled = true;
+      // רישום העליות (aliyot.gs, אם הוא בפרויקט) קודם: כפתורי "g:", "גבאי", וגבאי באמצע רישום.
+      // תקלה שם לא מפילה את החסד: רק כפתור "g:" מחזיר שגיאה, כל הודעה אחרת ממשיכה לחסד כרגיל
+      let aly = false;
+      try { aly = typeof alyMessage_ === 'function' && alyMessage_(m); }
+      catch (err) {
+        log_(m.from, 'שגיאה ברישום העליות', String((err && err.stack) || err));
+        const tap = (m.button && m.button.payload) || (m.interactive && m.interactive.button_reply && m.interactive.button_reply.id) || '';
+        if (String(tap).startsWith('g:')) throw err;
+      }
+      if (aly || handleMessage_(m, names[m.from] || '')) handled = true;
     });
     (v.statuses || []).forEach(s => {
       if (s.status === 'failed') log_(s.recipient_id, 'שליחה נכשלה', JSON.stringify(s.errors || []));

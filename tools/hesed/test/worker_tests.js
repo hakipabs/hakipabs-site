@@ -180,5 +180,37 @@ window.runWorkerTests = async function (workerSource) {
   check('hesed down from the start: members still get the info bot', workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), workerSent);
   hesedDown = false;
 
+  // 11. The gabbaim's aliyot record sits behind the same door: "g:" buttons, and every message from a gabbai
+  const G = '972502220001';
+  __resetSheets(ALY_TABS_, 'aly1');
+  PropertiesService.getScriptProperties().setProperty('ALIYOT_SHEET_ID', 'aly1');
+  __books.aly1['גבאים']._data.push(['דוד כהן', G, "מניין א'"]);
+  __hebcalItems = [{ title: 'Parashat Vayigash', date: '2026-12-19', category: 'parashat', hebrew: 'פרשת ויגש' }];
+  window.alyNow_ = () => new Date('2026-12-20T09:00:00+02:00');
+  w = await load(); reset();
+  await deliver(w, withHesed, [text(G, 'גבאי')]);
+  check('gabbai: "גבאי" reaches the module, the info bot stays quiet', workerSent.length === 0 && __sent.some(s => s.to === G && /רישום העליות/.test(hesedText(s))), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [tplTap(G, 'g:yes:1')]);
+  check('gabbai: the template button reaches the module', workerSent.length === 0 && __sent.some(s => s.to === G && /מי עלה לתורה/.test(hesedText(s))), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(G, 'ראובן\nשמעון')]);
+  check('gabbai: a plain list of names in the middle reaches the module', workerSent.length === 0 && __sent.some(s => s.to === G && /קיבלתי 2 עולים/.test(hesedText(s))), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(G, 'ביטול'), text(G, 'שלום')]);
+  check('gabbai: after stopping, a normal message is answered by the info bot', workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(STRANGER, 'ראובן\nשמעון')]);
+  check('member: a plain message is not sent to the module', msgCalls().length === 0 && workerSent.length === 1, [hesedCalls, workerSent]);
+  reset();
+  await deliver(w, withHesed, [itap(STRANGER, 'g:yes:1')]);
+  check('member: a "g:" button is answered by the module, not by the info bot', workerSent.length === 0 && __sent.some(s => s.to === STRANGER && /רק לגבאים/.test(hesedText(s))), [__sent, workerSent]);
+  hesedDown = true; reset();
+  await deliver(w, withHesed, [itap(G, 'g:save')]);
+  check('module down, "g:" button: the gabbai is told to try again', workerSent.length === 1 && /תקלה זמנית ברישום העליות/.test(workerText(workerSent[0])), workerSent);
+  hesedDown = false;
+  PropertiesService.getScriptProperties().setProperty('ALIYOT_SHEET_ID', '');
+  window.alyNow_ = () => new Date();
+
   return results;
 };
