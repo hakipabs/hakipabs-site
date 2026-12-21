@@ -11,13 +11,13 @@
  *
  * הזרימה:
  *   כל חצי שעה aliyotTick בודק אם השבת יצאה. אחרי צאת השבת: שורה לכל מניין בלשונית "שבתות",
- *   ותבנית gabbai_checkin לכל גבאי של המניין, עם הכפתורים "כן, הייתי הגבאי" / "לא הייתי"
+ *   ותבנית aliyot_record לכל גבאי של המניין, עם הכפתורים "כן, הייתי הגבאי" / "לא הייתי"
  *   הראשון שעונה כן כותב את העולים בהודעה אחת (שם בכל שורה), אחר כך הערות, בודק את הסיכום ולוחץ "שמור"
  *   כל עלייה היא שורה בלשונית "עליות". גבאי יכול לכתוב "גבאי" כדי לראות מה המצב, ו"גבאי תיקון" כדי לתקן
  */
 
 const ALIYOT = {
-  tpl: 'gabbai_checkin',
+  tpl: 'aliyot_record',
   sheetTitle: 'עליות לתורה · בית הכנסת הכיפה (פרטי, לגבאים ולוועד)',
   order: ['כהן', 'לוי', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שביעי', 'מפטיר'],
   afterHavdala: 30,        // דקות אחרי צאת השבת שבדף השבועי
@@ -29,6 +29,9 @@ const ALIYOT = {
   maxLines: 14,
   maxName: 60,
   maxNotes: 500,
+  longName: 8,             // שם באורך כזה ומעלה: מציעים תיקון גם כששתי אותיות שונות. שם קצר יותר: אות אחת
+  memberName: 'שם מלא',    // רשימת המתפללים (רשות, MEMBERS_SHEET_ID): קוראים רק עמודות עם הכותרת הזו
+  memberAlso: /^שם לעלייה|^בן \d+: שם/,   // או כותרת שמתחילה כך
   claimHours: 6,           // גבאי שהתחיל ולא סיים: אחרי כמה שעות גבאי אחר יכול לקחת
   stateTtl: 21600,
   site: 'https://hakipabs.org',
@@ -237,7 +240,8 @@ function alyAction_(from, action) {
     case 'fix': return alyClaim_(from, me, id, true);
     case 'no': alyLog_(from, 'לא היה גבאי', `שבת מספר ${id}`); return reply_(from, 'תודה, שבוע טוב!');
     case 'nonotes': return alyNotes_(from, '');
-    case 'save': return alySave_(from, me);
+    case 'save': return alySave_(from, me, false);
+    case 'savefix': return alySave_(from, me, true);
     case 'redo': return alyRedo_(from);
     case 'abort': return alyAbort_(from);
   }
@@ -291,13 +295,16 @@ function alyStep_(from, st, text) {
   if (st.step === 'names') {
     const parsed = alyParse_(text);
     if (parsed.error) return reply_(from, parsed.error);
-    st.aliyot = parsed.list; st.step = 'notes';
+    // שגיאות כתיב: משווים לשמות מוכרים. [עלייה, שם, הצעה לתיקון, מוכר]
+    const known = alyKnown_(st.id);
+    st.aliyot = parsed.list.map(a => { const m = alyMatch_(a[1], known); return [a[0], m.name, m.suggest || '', m.known ? 1 : 0]; });
+    st.step = 'notes';
     alyPutState_(from, st);
     return buttons_(from, `קיבלתי ${parsed.list.length} עולים.\n\nיש הערות לשבת הזו? למשל: בר מצווה, חתן, אורח, מי הגביה וגלל.\nכתבו אותן, או לחצו "אין הערות".`,
       [[ALY_ACT_ + 'nonotes', 'אין הערות']]);
   }
   if (st.step === 'notes') return alyNotes_(from, text);
-  return alyConfirm_(from, st, 'כדי לסיים לחצו "שמור". לשינוי: "לתקן".\n\n');
+  return alyConfirm_(from, st, 'כדי לסיים בחרו באחד הכפתורים. לעצירה: ביטול\n\n');
 }
 
 /** רשימת העולים מהודעה אחת. שורה בלי שם עלייה מקבלת את העלייה הבאה לפי הסדר; "הוספה: שם" נשארת כמו שנכתבה. */
@@ -341,9 +348,14 @@ function alyNotes_(from, text) {
 function alyConfirm_(from, st, head) {
   const ses = alySession_(st.id);
   if (!ses) { alyClearState_(from); return reply_(from, 'לא מצאתי את השבת הזו. כתבו "גבאי" כדי להתחיל מחדש.'); }
-  return buttons_(from, head + `*לבדיקה לפני שמירה*\n${ses.minyan} · שבת ${ses.label} (${alyShort_(ses.ymd)})\n\n` +
-    st.aliyot.map(a => `${a[0]}: ${a[1]}`).join('\n') + `\n\nהערות: ${st.notes || 'אין'}`,
-    [[ALY_ACT_ + 'save', 'שמור'], [ALY_ACT_ + 'redo', 'לתקן'], [ALY_ACT_ + 'abort', 'ביטול']]);
+  const fixes = st.aliyot.filter(a => a[2]).length;
+  const body = head + `*לבדיקה לפני שמירה*\n${ses.minyan} · שבת ${ses.label} (${alyShort_(ses.ymd)})\n\n` +
+    st.aliyot.map(a => `${a[0]}: ${a[1]}` + (a[2] ? ` ← ${a[2]}?` : a[3] ? ' ✓' : '')).join('\n') + `\n\nהערות: ${st.notes || 'אין'}` +
+    (st.aliyot.some(a => a[3]) ? '\n\n✓ שם מוכר' : '');
+  // שם דומה לשם מוכר לא מתוקן לבד: הגבאי בוחר. שני אנשים שונים יכולים להיבדל באות אחת
+  if (fixes) return buttons_(from, body + '\n\n' + (fixes === 1 ? 'שם אחד דומה לשם מוכר (מסומן בחץ). לתקן לפיו?' : `${fixes} שמות דומים לשמות מוכרים (מסומנים בחץ). לתקן לפיהם?`),
+    [[ALY_ACT_ + 'savefix', 'לתקן ולשמור'], [ALY_ACT_ + 'save', 'לשמור כמו שכתבתי'], [ALY_ACT_ + 'redo', 'לכתוב מחדש']]);
+  return buttons_(from, body, [[ALY_ACT_ + 'save', 'שמור'], [ALY_ACT_ + 'redo', 'לתקן'], [ALY_ACT_ + 'abort', 'ביטול']]);
 }
 
 function alyRedo_(from) {
@@ -354,7 +366,7 @@ function alyRedo_(from) {
   return alyAskNames_(from, ses);
 }
 
-function alySave_(from, me) {
+function alySave_(from, me, fixNames) {
   const st = alyState_(from);
   if (!st || st.step !== 'confirm' || !st.aliyot) return reply_(from, 'אין רישום שמחכה לשמירה. כתבו "גבאי" כדי לראות מה פתוח.');
   let ses, ok = false;
@@ -367,7 +379,7 @@ function alySave_(from, me) {
       const sh = alyTab_('ali'), now = alyNow_();
       const data = sh.getDataRange().getValues();
       for (let r = data.length - 1; r >= 1; r--) if (String(data[r][0]) === ses.id) sh.deleteRow(r + 1);   // תיקון מחליף את הרישום הקודם
-      st.aliyot.forEach(a => sh.appendRow([Number(ses.id), ses.ymd, ses.label, ses.minyan, a[0], a[1], me[0].name, now]));
+      st.aliyot.forEach(a => sh.appendRow([Number(ses.id), ses.ymd, ses.label, ses.minyan, a[0], (fixNames && a[2]) || a[1], me[0].name, now]));
       alySet_(ses, 'notes', st.notes || ''); alySet_(ses, 'status', ALY_ST_.saved); alySet_(ses, 'updated', now);
       ok = true;
     }
@@ -395,6 +407,80 @@ function alyAbort_(from) {
     }
   } finally { lock.releaseLock(); }
   return reply_(from, st.fix ? 'בוטל. הרישום הקודם נשאר כמו שהיה.' : 'בוטל, לא שמרתי כלום. כדי להתחיל שוב: גבאי');
+}
+
+// ---------- שגיאות כתיב: השוואה לשמות מוכרים ----------
+
+/** מפתח להשוואה: בלי ניקוד, גרשיים וסימני פיסוק, ואות סופית כמו רגילה. תואר (הרב, ד"ר) נשאר חלק מהשם. */
+function alyKey_(name) {
+  const fin = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+  return String(name || '').replace(/[\u0591-\u05C7]/g, '').replace(/["'`\u05F3\u05F4\u2019\u201D]/g, '')
+    .replace(/[^\u05D0-\u05EAa-zA-Z0-9]+/g, ' ').replace(/[ךםןףץ]/g, c => fin[c]).trim().toLowerCase();
+}
+
+/** כמה אותיות צריך לשנות כדי להגיע מ-a ל-b. מעל max מפסיקים לספור. */
+function alyDist_(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let low = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < low) low = cur[j];
+    }
+    if (low > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * השמות המוכרים, לפי מפתח: רשימת המתפללים (אם חוברה ב-MEMBERS_SHEET_ID) ושמות שנרשמו בשבתות קודמות.
+ * skipId: השבת שנרשמת עכשיו. בתיקון לא משווים רישום לעצמו.
+ */
+function alyKnown_(skipId) {
+  const known = {};
+  const add = (name, where) => {                        // where: מספר השבת, או '' לרשימת המתפללים
+    const n = clean_(name, ALIYOT.maxName), k = alyKey_(n);
+    if (!k) return;
+    if (!known[k]) known[k] = { name: n, weeks: {}, sure: false };
+    if (where === '') known[k].sure = true; else known[k].weeks[where] = 1;
+  };
+  const mid = props_('MEMBERS_SHEET_ID');
+  if (mid) {
+    try {                                               // רשימה שלא נקראת לא עוצרת את הרישום
+      SpreadsheetApp.openById(mid).getSheets().forEach(sh => {
+        const data = sh.getDataRange().getValues();
+        const head = (data[0] || []).map(h => String(h).trim());
+        head.forEach((h, c) => {
+          if (h === ALIYOT.memberName || ALIYOT.memberAlso.test(h)) data.slice(1).forEach(r => add(r[c], ''));
+        });
+      });
+    } catch (e) { alyLog_('', 'רשימת המתפללים לא נקראה', String(e)); }
+  }
+  alyRows_('ali').forEach(r => { if (String(r[0]) !== String(skipId)) add(r[5], String(r[0])); });
+  // שם שנרשם רק בשבת אחת עוד לא "מוכר": אולי הוא עצמו שגיאת כתיב
+  Object.keys(known).forEach(k => { if (!known[k].sure && Object.keys(known[k].weeks).length < 2) delete known[k]; });
+  return known;
+}
+
+/**
+ * שם אחד מול המוכרים (מתפלל רשום, או שם שנרשם בשתי שבתות לפחות).
+ * אותו שם (עד כדי רווח, גרש או אות סופית): נכתב כמו המוכר. שם קרוב, ורק אחד כזה: הצעה שהגבאי מאשר.
+ */
+function alyMatch_(name, known) {
+  const k = alyKey_(name);
+  if (!k) return { name };
+  if (known[k]) return { name: known[k].name, known: true };
+  const max = k.length >= ALIYOT.longName ? 2 : 1;
+  let best = null, bestD = max + 1, tie = false;
+  Object.keys(known).forEach(c => {
+    const d = alyDist_(k, c, max);
+    if (d < bestD) { best = known[c]; bestD = d; tie = false; }
+    else if (d === bestD && d <= max) tie = true;
+  });
+  return best && !tie ? { name, suggest: best.name } : { name };
 }
 
 // ---------- "גבאי": מה המצב, ותיקון ----------

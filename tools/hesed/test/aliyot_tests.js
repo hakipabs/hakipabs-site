@@ -82,7 +82,7 @@ window.runAliyotTests = function () {
   check('a row per minyan', tab('שבתות').length === 3 && ses(1)[0] === 1 && ses(1)[1] === '2026-12-19' && ses(1)[2] === 'פרשת ויגש' && ses(1)[3] === A && ses(1)[4] === 'ממתין'
     && ses(2)[3] === B, tab('שבתות'));
   const t1 = last(G1), t3 = last(G3);
-  check('gabbai gets the template', t1.type === 'template' && t1.template.name === 'gabbai_checkin' && t1.template.language.code === 'he', t1);
+  check('gabbai gets the template', t1.type === 'template' && t1.template.name === 'aliyot_record' && t1.template.language.code === 'he', t1);
   check('template params: first name, Shabbat, minyan', t1.template && JSON.stringify(t1.template.components[0].parameters.map(p => p.text)) === JSON.stringify(['דוד', 'פרשת ויגש', A]), t1.template);
   check('template buttons carry the session id', t1.template && t1.template.components[1].parameters[0].payload === 'g:yes:1' && t1.template.components[2].parameters[0].payload === 'g:no:1', t1.template);
   check('the other minyan gets its own session', t3.template && t3.template.components[0].parameters[2].text === B && t3.template.components[1].parameters[0].payload === 'g:yes:2', t3);
@@ -128,7 +128,7 @@ window.runAliyotTests = function () {
   check('three buttons: save, fix, cancel', btnIds(G1).join() === 'g:save,g:redo,g:abort' && btnTitles(G1).every(t => t.length <= 20), last(G1));
   check('nothing is stored before "save"', tab('עליות').length === 1 && ses(1)[4] === 'בתהליך', tab('עליות'));
   reset(); text(G1, 'אוקיי');
-  check('text at the confirm step shows the summary again', /כדי לסיים לחצו "שמור"/.test(lastText(G1)) && btnIds(G1).length === 3 && tab('עליות').length === 1, lastText(G1));
+  check('text at the confirm step shows the summary again', /כדי לסיים בחרו באחד הכפתורים/.test(lastText(G1)) && btnIds(G1).length === 3 && tab('עליות').length === 1, lastText(G1));
   reset();
   check('save is handled', itap(G1, 'g:save') === 'handled');
   check('a row per aliyah', tab('עליות').length === 9 && JSON.stringify(tab('עליות')[1].slice(0, 7)) === JSON.stringify([1, '2026-12-19', 'פרשת ויגש', A, 'כהן', 'אברהם כהן', 'דוד כהן'])
@@ -237,6 +237,67 @@ window.runAliyotTests = function () {
   check('module throws: a "g:" button returns an error, so the Worker tells the gabbai', r3 === 'error' && __sent.length === 0, [r3, __sent]);
   check('module throws: the fault is written to the hesed log', __sheets['יומן']._data.some(r => /שגיאה ברישום העליות/.test(r[2])), __sheets['יומן']._data);
   window.alyMessage_ = realMsg;
+
+  // 14. Spelling: names are compared with known names, and nothing is changed without the gabbai
+  check('key: niqqud, quotes, hyphens and final letters do not matter', alyKey_('דָּוִד  בן-חיים') === alyKey_('דוד בן חיימ') && alyKey_("ז'אן") === alyKey_('זאן'), alyKey_('דָּוִד  בן-חיים'));
+  check('key: a title stays part of the name', alyKey_('הרב דוד לוי') !== alyKey_('דוד לוי'));
+  check('distance: one letter, two letters, and the early stop', alyDist_('דוד לוי', 'דוד לוו', 2) === 1 && alyDist_('אברהמ כהנ', 'אברמ כהנא', 2) === 2 && alyDist_('אבג', 'תשרקצ', 1) === 2, [alyDist_('דוד לוי', 'דוד לוו', 2), alyDist_('אברהמ כהנ', 'אברמ כהנא', 2)]);
+  __resetSheets(ALY_TABS_, 'aly1');
+  Object.keys(__cache).forEach(k => delete __cache[k]);
+  tab('גבאים').push(['דוד כהן', G1, A]);
+  __hebcalItems = [];
+  let week = 0, day = new Date('2027-02-07T09:00:00+02:00');
+  const record = (names, button) => {          // one full record of the next Shabbat; returns the summary and its buttons
+    at(day.toISOString()); day = new Date(day.getTime() + 7 * 86400000); week++;
+    text(G1, 'גבאי'); itap(G1, 'g:yes:' + week); text(G1, names.join('\n')); reset(); itap(G1, 'g:nonotes');
+    const shown = { text: lastText(G1), ids: btnIds(G1), titles: btnTitles(G1) };
+    itap(G1, button || 'g:save');
+    return shown;
+  };
+  const saved = n => tab('עליות').filter(r => r[0] === n).map(r => r[5]);
+  let s = record(['אברהם כהן', 'דוד לוו', 'משה ישראלי']);
+  check('week 1: nothing is known, the summary is plain', !/✓|←/.test(s.text) && s.ids.join() === 'g:save,g:redo,g:abort', s);
+  s = record(['אברהם כהן', 'דוד לוי', 'משה ישראלי']);
+  check('week 2: a name written on one Shabbat only is not "known" yet', !/✓|←/.test(s.text), s.text);
+  s = record(['אברהם כהן', 'דוד לוי', 'משה ישראלי']);
+  check('week 3: a name from two Shabbatot is marked, with a legend', /כהן: אברהם כהן ✓/.test(s.text) && /✓ שם מוכר/.test(s.text) && !/דוד לוי ✓/.test(s.text), s.text);
+  s = record(['אברהם כהן', 'דוד לוו', 'משה ישראלי'], 'g:savefix');
+  check('a near name: the summary offers the known spelling', /לוי: דוד לוו ← דוד לוי\?/.test(s.text) && /שם אחד דומה לשם מוכר/.test(s.text), s.text);
+  check('a near name: fix and save, save as written, write again', s.ids.join() === 'g:savefix,g:save,g:redo' && s.titles.every(t => t.length <= 20), s);
+  check('"fix and save" writes the known spelling, and only there', saved(4).join() === 'אברהם כהן,דוד לוי,משה ישראלי', saved(4));
+  s = record(['אברהם  כהן.', 'דוד לוו', 'משה ישראלי'], 'g:save');
+  check('an old slip written once is offered a fix again', /דוד לוו ← דוד לוי\?/.test(s.text), s.text);
+  check('"save as written" keeps what the gabbai wrote', saved(5)[1] === 'דוד לוו', saved(5));
+  check('the same name with other spacing is written like the known one', saved(5)[0] === 'אברהם כהן', saved(5));
+  record(['דן לוי', 'דן לוי', 'פלוני אלמוני']);
+  s = record(['דן לוי', 'דוד לוי', 'משה ישראלי']);
+  check('a name twice on one Shabbat is still one Shabbat', !/דן לוי ✓/.test(s.text), s.text);
+  s = record(['דן לוי', 'דב לוי', 'דני לוז', 'דו לוי', 'אברהם כהנא', 'פלוני אלמוני'], 'g:save');
+  check('known names one letter apart stay as they are', /כהן: דן לוי ✓/.test(s.text), s.text);
+  check('a new person one letter from a known one: offered, never forced', /דב לוי ← דן לוי\?/.test(s.text) && saved(8)[1] === 'דב לוי', [s.text, saved(8)]);
+  check('a short name two letters away is not offered', /שלישי: דני לוז\n/.test(s.text), s.text);
+  check('two known names equally near: no guess', /רביעי: דו לוי\n/.test(s.text), s.text);
+  check('one letter in a long name is offered', /אברהם כהנא ← אברהם כהן\?/.test(s.text) && /2 שמות דומים לשמות מוכרים/.test(s.text), s.text);
+  // a fix of a saved record is not compared with itself: "פלוני אלמוני" is in week 6 and in this record only
+  itap(G1, 'g:fix:8'); text(G1, 'פלוני אלמוני\nדן לוי'); reset(); itap(G1, 'g:nonotes');
+  check('fixing a record: its own old rows do not make a name known', /כהן: פלוני אלמוני\nלוי: דן לוי ✓/.test(lastText(G1)), lastText(G1));
+  itap(G1, 'g:save');
+  check('fixing a record: the new rows replace the old', saved(8).join() === 'פלוני אלמוני,דן לוי', saved(8));
+  // the members list, when it is connected
+  __resetSheets({ a: ['תשובות', ['חותמת זמן', 'שם מלא', 'שם לעלייה לתורה (שם עברי ושם האב, למשל: יעקב בן אברהם)', 'טלפון נייד', 'בן 1: שם לעלייה (למשל: משה בן יעקב)']], b: ['בקשות', ['תאריך', 'מאת']] }, 'mem1');
+  __books.mem1['תשובות']._data.push(['x', 'יהונתן רוזנברג', 'יהונתן בן שלמה', '050-0000000', 'נועם בן יהונתן']);
+  __books.mem1['בקשות']._data.push(['x', 'לא שם של מתפלל']);
+  props.setProperty('MEMBERS_SHEET_ID', 'mem1');
+  s = record(['יהונתן רוזנברג', 'יהונתן בן שלמא', 'נועם בן יהונתן', '050-0000000', 'לא שם של מתפלל'], 'g:save');
+  check('members list: a full name is known from the first time', /כהן: יהונתן רוזנברג ✓/.test(s.text), s.text);
+  check('members list: a near aliyah name is offered', /יהונתן בן שלמא ← יהונתן בן שלמה\?/.test(s.text), s.text);
+  check('members list: a son is known too', /שלישי: נועם בן יהונתן ✓/.test(s.text), s.text);
+  check('members list: other columns and other tabs are not names', !/050-0000000 ✓/.test(s.text) && !/לא שם של מתפלל ✓/.test(s.text), s.text);
+  window.__denyBook = 'mem1';
+  s = record(['אברהם כהן', 'יהונתן רוזנברג']);
+  check('members list cannot be read: the record goes on, and it is logged', /אברהם כהן ✓/.test(s.text) && !/יהונתן רוזנברג ✓/.test(s.text) && saved(week).length === 2 && tab('יומן').some(r => r[2] === 'רשימת המתפללים לא נקראה'), [s.text, saved(week)]);
+  window.__denyBook = '';
+  props.setProperty('MEMBERS_SHEET_ID', '');
 
   props.setProperty('ALIYOT_SHEET_ID', '');
   window.alyNow_ = () => new Date();

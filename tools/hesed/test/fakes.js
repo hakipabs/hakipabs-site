@@ -27,7 +27,10 @@
     Object.keys(target).forEach(k => delete target[k]);
     Object.values(tabs).forEach(([name, header]) => { target[name] = makeSheet(name); target[name].appendRow(header); });
   };
-  window.SpreadsheetApp = { openById: id => ({ getSheetByName: n => (books[id] || sheets)[n] }) };
+  window.SpreadsheetApp = { openById: id => {
+    if (window.__denyBook === id) throw new Error('no access to ' + id);
+    return { getSheetByName: n => (books[id] || sheets)[n], getSheets: () => Object.values(books[id] || sheets) };
+  } };
 
   const props = { HESED_SHEET_ID: 'sheet1', FORWARD_KEY: 'k123', WA_TOKEN: 'tok', WA_PHONE_ID: 'pid' };
   window.PropertiesService = { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) };
