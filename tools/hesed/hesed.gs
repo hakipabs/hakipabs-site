@@ -573,4 +573,11 @@ function disp_(phone) {
 function norm_(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!?,:;]+$/, ''); }
 function clean_(s, max) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, max); }
 function param_(s) { return clean_(s, HESED.maxParam) || '-'; }   // בתבנית אסור ירידת שורה או יותר מ-4 רווחים
-function firstName_(name) { return String(name || '').trim().split(' ')[0] || 'חבר/ה'; }
+/** השם לפנייה: המילה הראשונה. תואר בתחילת השם נשאר צמוד לשם הפרטי: "הרב אמנון דינר" -> "הרב אמנון". */
+const TITLES_ = ['הרב', 'רב', "ר'", 'הרבנית', 'רבנית', 'ד"ר', "דר'", "פרופ'", 'מר', "גב'"];
+function firstName_(name) {
+  const w = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!w.length) return 'חבר/ה';
+  const first = w[0].replace(/׳/g, "'").replace(/״/g, '"');
+  return w.length > 1 && TITLES_.indexOf(first) >= 0 ? w[0] + ' ' + w[1] : w[0];
+}

@@ -231,6 +231,12 @@ window.runTests = function () {
   check('phoneKey sheet number', phoneKey_(501234567) === '972501234567');
   check('phoneKey +972', phoneKey_('+972 50-123-4567') === '972501234567');
   check('phoneKey wa', phoneKey_('972501234567') === '972501234567');
+  check('firstName plain', firstName_('דוד כהן') === 'דוד');
+  check('firstName keeps a title with the name', firstName_('הרב דוד כהן') === 'הרב דוד');
+  check('firstName title with a Hebrew geresh', firstName_('ר׳ דוד כהן') === 'ר׳ דוד');
+  check('firstName title alone', firstName_('הרב') === 'הרב');
+  check('firstName extra spaces', firstName_('  דוד   כהן ') === 'דוד');
+  check('firstName empty', firstName_('') === 'חבר/ה');
 
   // 13. The coordinator list for the Worker: signatures only, never a phone number
   const roles = doPost({ postData: { contents: JSON.stringify({ k: 'k123', op: 'roles' }) } }).text;
