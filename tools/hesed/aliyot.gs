@@ -20,7 +20,7 @@ const ALIYOT = {
   tpl: 'aliyot_record',
   sheetTitle: 'עליות לתורה · בית הכנסת הכיפה (פרטי, לגבאים ולוועד)',
   order: ['כהן', 'לוי', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שביעי', 'מפטיר'],
-  afterHavdala: 30,        // דקות אחרי צאת השבת שבדף השבועי
+  afterHavdala: 60,        // דקות אחרי צאת השבת שבדף השבועי
   fallbackTime: '21:30',   // כשאין דף שבועי עדכני, וגם במוצאי יום טוב
   earliest: '07:00',       // לא שולחים הודעה יזומה בלילה
   latest: '23:00',
@@ -75,7 +75,7 @@ function setupAliyot() {
 function installAliyotTrigger() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'aliyotTick').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('aliyotTick').timeBased().everyMinutes(ALIYOT.tickMinutes).create();
-  Logger.log('הותקן. הבוט יפנה לגבאים בכל מוצאי שבת, כחצי שעה עד שעה אחרי צאת השבת.');
+  Logger.log('הותקן. הבוט יפנה לגבאים בכל מוצאי שבת, שעה עד שעה וחצי אחרי צאת השבת.');
 }
 
 /** בדיקה ידנית: מה הבוט היה עושה עכשיו, בלי לשלוח כלום. */
@@ -154,7 +154,7 @@ function alyMaySend_(p, sh, cal) {
   return true;
 }
 
-/** השעה שממנה פונים במוצאי שבת: צאת השבת מהדף השבועי שבאתר + חצי שעה, או 21:30 אם הדף לא של השבוע הזה. */
+/** השעה שממנה פונים במוצאי שבת: צאת השבת מהדף השבועי שבאתר + שעה, או 21:30 אם הדף לא של השבוע הזה. */
 function alyThreshold_(shabbatYmd) {
   try {
     const r = UrlFetchApp.fetch(ALIYOT.site + '/data/shabbat.json', { muteHttpExceptions: true });

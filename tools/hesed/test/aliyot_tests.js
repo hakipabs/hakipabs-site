@@ -41,7 +41,7 @@ window.runAliyotTests = function () {
   tab('גבאים').push(['דוד כהן', '050-2220001', A], ['משה לוי', 502220002, A], ['יוסי ישראלי', '+972 50-222-0003', B], ['בלי מספר', '', A]);
 
   // 2. When to write to the gabbaim
-  check('threshold: half an hour after havdala on the weekly sheet', alyThreshold_('2026-12-19') === '17:50', alyThreshold_('2026-12-19'));
+  check('threshold: an hour after havdala on the weekly sheet', alyThreshold_('2026-12-19') === '18:20', alyThreshold_('2026-12-19'));
   __shabbatJson = { havdala: '17:20', source_pdf: 'מקץ-2026-12-02.pdf' };
   check('threshold: an old weekly sheet is not trusted', alyThreshold_('2026-12-19') === '21:30', alyThreshold_('2026-12-19'));
   __shabbatJson = { havdala: '17:20', source_pdf: 'x-2026-12-23.pdf' };
@@ -56,8 +56,8 @@ window.runAliyotTests = function () {
   const may = (iso, yomtov) => { const p = P(iso); return alyMaySend_(p, alyLastShabbat_(p), yomtov === null ? null : { label: 'x', yomtov: yomtov || [] }); };
   check('parts: Israel time and weekday', JSON.stringify(P('2026-12-19T23:30:00+02:00')) === JSON.stringify({ ymd: '2026-12-19', hm: '23:30', dow: 6 }), P('2026-12-19T23:30:00+02:00'));
   check('parts: late UTC evening is already the next day in Israel', P('2026-12-19T22:30:00Z').ymd === '2026-12-20' && P('2026-12-19T22:30:00Z').dow === 0);
-  check('on Shabbat itself: never', !may('2026-12-19T10:00:00+02:00') && !may('2026-12-19T17:49:00+02:00'));
-  check('after Shabbat: yes', may('2026-12-19T17:50:00+02:00') && may('2026-12-20T09:00:00+02:00'));
+  check('on Shabbat itself: never', !may('2026-12-19T10:00:00+02:00') && !may('2026-12-19T18:19:00+02:00'));
+  check('after Shabbat: yes', may('2026-12-19T18:20:00+02:00') && may('2026-12-20T09:00:00+02:00'));
   check('no answer from Hebcal: do not send', !may('2026-12-19T18:30:00+02:00', null));
   check('Sunday is yom tov: not on Saturday night', !may('2026-12-19T22:00:00+02:00', ['2026-12-20']));
   check('Sunday is yom tov: not during the day', !may('2026-12-20T12:00:00+02:00', ['2026-12-20']) && !may('2026-12-20T21:00:00+02:00', ['2026-12-20']));
@@ -71,13 +71,13 @@ window.runAliyotTests = function () {
   check('Friday: outside the window', alyTick_(at('2026-12-18T20:00:00+02:00')) === 'outside' && __sent.length === 0);
   check('Tuesday: outside the window', alyTick_(at('2026-12-22T10:00:00+02:00')) === 'outside');
   __hebcalDown = true;
-  check('Hebcal is down: nothing is sent', alyTick_(at('2026-12-19T18:00:00+02:00')) === 'quiet' && __sent.length === 0 && tab('שבתות').length === 1, [__sent, tab('שבתות')]);
+  check('Hebcal is down: nothing is sent', alyTick_(at('2026-12-19T18:30:00+02:00')) === 'quiet' && __sent.length === 0 && tab('שבתות').length === 1, [__sent, tab('שבתות')]);
   __hebcalDown = false;
   check('Shabbat afternoon: quiet', alyTick_(at('2026-12-19T16:00:00+02:00')) === 'quiet' && __sent.length === 0 && tab('שבתות').length === 1, tab('שבתות'));
-  check('ten minutes before the threshold: quiet', alyTick_(at('2026-12-19T17:40:00+02:00')) === 'quiet' && __sent.length === 0);
+  check('ten minutes before the threshold: quiet', alyTick_(at('2026-12-19T18:10:00+02:00')) === 'quiet' && __sent.length === 0);
   check('the middle of the night: nothing is sent', alyTick_(at('2026-12-20T02:00:00+02:00')) === 'night' && __sent.length === 0);
   __failFor[G2 + ':template'] = 131026;
-  check('after Shabbat: sent', alyTick_(at('2026-12-19T18:00:00+02:00')) === 'done');
+  check('after Shabbat: sent', alyTick_(at('2026-12-19T18:30:00+02:00')) === 'done');
   delete __failFor[G2 + ':template'];
   check('a row per minyan', tab('שבתות').length === 3 && ses(1)[0] === 1 && ses(1)[1] === '2026-12-19' && ses(1)[2] === 'פרשת ויגש' && ses(1)[3] === A && ses(1)[4] === 'ממתין'
     && ses(2)[3] === B, tab('שבתות'));
