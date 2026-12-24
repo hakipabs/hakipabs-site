@@ -727,6 +727,7 @@ fetch('data/shabbat.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d
   set('sh-parasha',d.parasha); set('sh-date',d.hebrew_date); set('sh-haftara',d.haftara);
   set('sh-candles',d.candles); set('sh-havdala',d.havdala); set('sh-rt',d.rabbeinu_tam);
   set('sh-note',d.note); set('sh-footnote',d.footnote);
+  { const fn=document.getElementById('sh-footnote'); if(fn) fn.hidden=!d.footnote; }
   const cur=sheetIsCurrent(d);   // true / false / null (לא ידוע)
   // הדף של השבת הקרובה אבל התאריך בכותרת לא תואם (הועתק מהשבוע הקודם): מציגים את התאריך לפי לוח השנה
   if(cur===true && hebDayOf(d.hebrew_date)!==calDay(comingShabbat())){ try{

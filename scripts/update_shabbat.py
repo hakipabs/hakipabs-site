@@ -128,11 +128,12 @@ def parse(text):
             if len(dates) >= 2:
                 out["zmanim_dates"] = [f"{d} {mo.replace('-', ' ')}" for d, mo in dates[:2]]
 
-    m = re.search(r"דבר תורה: ?([^\n]+)", norm)
+    # "דבר תורה:"; בחלק מהדפים המילה יוצאת מה-PDF כ"ד. תורה:". לא "קריאה בתורה:"
+    m = re.search(r"(?<![א-ת])ד(?:בר|\.)?\s*תורה: ?([^\n]+)", norm)
     foot = []
     if m: foot.append("דבר תורה: " + re.sub(r"\s+", " ", m.group(1)).strip())
     if "קידוש לבנה" in norm: foot.append("קידוש לבנה במוצאי שבת")
-    if foot: out["footnote"] = " · ".join(foot)
+    out["footnote"] = " · ".join(foot)   # תמיד נכתב: שבוע בלי דבר תורה או קידוש לבנה לא משאיר את של השבוע הקודם
 
     notes = []
     m = re.search(r"מתחילים לבקש\s*\n?\s*\"([^\"]+)\"", norm)
