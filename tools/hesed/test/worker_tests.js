@@ -196,7 +196,7 @@ window.runWorkerTests = async function (workerSource) {
   check('gabbai: the template button reaches the module', workerSent.length === 0 && __sent.some(s => s.to === G && /מי עלה לתורה/.test(hesedText(s))), [__sent, workerSent]);
   reset();
   await deliver(w, withHesed, [text(G, 'ראובן\nשמעון')]);
-  check('gabbai: a plain list of names in the middle reaches the module', workerSent.length === 0 && __sent.some(s => s.to === G && /קיבלתי 2 עולים/.test(hesedText(s))), [__sent, workerSent]);
+  check('gabbai: a plain list of names in the middle reaches the module', workerSent.length === 0 && __sent.some(s => s.to === G && /כהן: ראובן\nלוי: שמעון/.test(hesedText(s))), [__sent, workerSent]);
   reset();
   await deliver(w, withHesed, [text(G, 'ביטול'), text(G, 'שלום')]);
   check('gabbai: after stopping, a normal message is answered by the info bot', workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), [__sent, workerSent]);

@@ -12,7 +12,7 @@
  * הזרימה:
  *   כל 10 דקות aliyotTick בודק אם השבת יצאה. אחרי צאת השבת: שורה לכל מניין בלשונית "שבתות",
  *   ותבנית aliyot_record לכל גבאי של המניין, עם הכפתורים "כן, הייתי הגבאי" / "לא הייתי"
- *   הראשון שעונה כן כותב את העולים בהודעה אחת (שם בכל שורה), אחר כך הערות, בודק את הסיכום ולוחץ "שמור"
+ *   הראשון שעונה כן כותב את העולים בהודעה אחת (שם בכל שורה), בודק את הסיכום ולוחץ "שמור". תיקון של שורה אחת: כותבים רק אותה
  *   כל עלייה היא שורה בלשונית "עליות". גבאי יכול לכתוב "גבאי" כדי לראות מה המצב, ו"גבאי תיקון" כדי לתקן
  */
 
@@ -26,8 +26,11 @@ const ALIYOT = {
   latest: '23:00',
   windowDays: 2,           // אם לא נשלח במוצאי שבת (תקלה, יום טוב): מנסים עד יום שני בערב
   tickMinutes: 10,         // מותר ב-Apps Script: 1, 5, 10, 15, 30. אחרי שינוי מריצים שוב installAliyotTrigger
+  extras: ['הגבהה', 'גלילה'],   // לא עליות: לא נספרות עם העולים, ולא תופסות מקום בסדר
   maxLines: 14,
   maxName: 60,
+  maxDetail: 80,           // מה שנכתב בסוגריים אחרי השם
+  maxCard: 1000,           // הודעה עם כפתורים מוגבלת ל-1024 תווים. סיכום ארוך יותר יוצא כטקסט, והכפתורים אחריו
   maxNotes: 500,
   longName: 8,             // שם באורך כזה ומעלה: מציעים תיקון גם כששתי אותיות שונות. שם קצר יותר: אות אחת
   memberName: 'שם מלא',    // רשימת המתפללים (רשות, MEMBERS_SHEET_ID): קוראים רק עמודות עם הכותרת הזו
@@ -41,7 +44,7 @@ const ALIYOT = {
 const ALY_TABS_ = {
   gab: ['גבאים', ['שם', 'טלפון', 'מניין']],
   ses: ['שבתות', ['מספר', 'שבת', 'פרשה', 'מניין', 'סטטוס', 'נשלחה ל', 'גבאי', 'טלפון', 'הערות', 'עודכן']],
-  ali: ['עליות', ['מספר שבת', 'שבת', 'פרשה', 'מניין', 'עלייה', 'שם', 'גבאי', 'נרשם']],
+  ali: ['עליות', ['מספר שבת', 'שבת', 'פרשה', 'מניין', 'עלייה', 'שם', 'גבאי', 'נרשם', 'פרטים']],
   log: ['יומן', ['זמן', 'טלפון', 'אירוע', 'פרטים']],
 };
 const ALY_ST_ = { wait: 'ממתין', busy: 'בתהליך', saved: 'נרשם' };
@@ -49,6 +52,11 @@ const ALY_ACT_ = 'g:';
 const ALY_RE_ = /^(גבאי|גבאים|עליות)(\s+|$)/;
 const ALY_FIX_RE_ = /^(תיקון|לתקן|תקן)$/;
 const ALY_STOP_RE_ = /^(ביטול|בטל|עצור)$/;
+const ALY_SAVE_RE_ = /^(שמור|לשמור|שמירה|אישור|מאשר|מאשרת|כן)$/;
+const ALY_NOTE_RE_ = /^(?:הערה|הערות)(?:\s*[:\-–]\s*|\s+)([\s\S]+)$/;
+const ALY_OOPS_RE_ = /(^|\s)(טעות|טעיתי|תיקון|לתקן|שכחתי)(?=$|[\s.,!:])/;
+// איך כותבים בפועל -> השם שנשמר
+const ALY_ALIAS_ = { 'ששי': 'שישי', 'הגביה': 'הגבהה', 'הגבה': 'הגבהה', 'מגביה': 'הגבהה', 'גלל': 'גלילה', 'גולל': 'גלילה' };
 
 // ---------- הקמה (פעם אחת, ידנית) ----------
 
@@ -230,9 +238,72 @@ function alyMessage_(m) {
     else alyStatus_(from, me);
     return true;
   }
-  if (!st) return false;
+  if (!st) return alyAfterSave_(from, text);
   alyStep_(from, st, text);
   return true;
+}
+
+/**
+ * גבאי שנזכר בטעות אחרי השמירה, וכותב הודעה רגילה. true = טופל כאן; כל דבר אחר הולך לבוט המידע.
+ * "רביעי: דוד לוי" או "הערה: בר מצווה" (עם נקודתיים או מקף): נשמר מיד, עד השבת הבאה.
+ * "רביעי דוד לוי" הוא גם יום בשבוע, ולכן רק בשעות שאחרי השמירה, ורק אחרי "שמור". "טעיתי": הסבר איך מתקנים.
+ */
+function alyAfterSave_(from, text) {
+  const note = text.match(/^(?:הערה|הערות)\s*[:\-–]\s*([\s\S]+)$/);
+  const help = ALY_OOPS_RE_.test(text), ask = /\?/.test(text) || /(^|\s)(מתי|איפה|האם|מה|מי|כמה|יש)(\s|$)/.test(text);
+  const known = l => ALIYOT.order.concat(ALIYOT.extras).indexOf(l) >= 0 || /^הוספה( \d)?$/.test(l);
+  const rows = alyLines_(text);
+  const fix = !ask && rows.length > 0 && rows.length <= ALIYOT.maxLines && rows.every(r => known(r.label) && r.name);
+  if (!note && !help && !fix) return false;
+  if (typeof reqState_ === 'function' && reqState_(from)) return false;         // באמצע בקשת עלייה: ההודעה שייכת לבקשה
+  const me = alyMine_(from);
+  if (!me.length) return false;
+  const last = alyLastShabbat_(alyParts_(alyNow_())).ymd;
+  const ses = alySessions_().filter(s => s.ymd === last && s.status === ALY_ST_.saved && s.phone === from).sort((a, b) => b.updated - a.updated)[0];
+  if (!ses) return false;
+  const recent = ses.updated instanceof Date && (alyNow_() - ses.updated) < ALIYOT.claimHours * 3600000;
+  const exact = text.split(/\r?\n/).filter(l => l.trim()).every(l => /^\s*\S+( \d)?(\s*:| [-–] )/.test(l));
+  if (note || (fix && exact)) { alyFixNow_(from, me, ses.id, fix && !note ? rows : [], note ? note[1] : ''); return true; }
+  if (!recent) return false;
+  if (fix) {
+    alyClaim_(from, me, ses.id, true, rows);
+    return true;
+  }
+  buttons_(from, `לתקן את הרישום של ${ses.minyan}, שבת ${ses.label}? כתבו רק את השורה, למשל:\nרביעי: דוד לוי`, [[ALY_ACT_ + 'fix:' + ses.id, 'להציג את הרישום']]);
+  return true;
+}
+
+/** תיקון ישר ברישום השמור, בלי שלב "שמור": גבאי שכבר סיים לא יחכה לסיכום. התשובה מראה מה היה קודם. */
+function alyFixNow_(from, me, id, rows, note) {
+  const st = {}, was = [];
+  let ses, empty = false, ok = false;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ses = alySession_(id);
+    if (ses && ses.status === ALY_ST_.saved && ses.phone === from) {
+      alyLoad_(st, ses);
+      const before = st.aliyot || [];
+      const list = alyMerge_(before, alyCheck_(rows, id));
+      rows.forEach(r => {
+        const a = before.find(x => x.label === r.label), b = list.find(x => x.label === r.label);
+        const show = x => x.name + (x.detail ? ` (${x.detail})` : '');
+        was.push(`${r.label}: ${b ? show(b) : 'נמחק'}` + (a ? ` (היה: ${show(a)})` : ''));
+      });
+      empty = !list.length;
+      if (!empty) {
+        const n = clean_(note, ALIYOT.maxNotes);
+        const notes = !n ? ses.notes : alyBlank_(n) ? '' : clean_((ses.notes ? ses.notes + '; ' : '') + n, ALIYOT.maxNotes);
+        if (n) was.push(`הערה: ${notes || 'נמחקה'}`);
+        alyWrite_(ses, list, notes, me[0].name, false);
+        ok = true;
+      }
+    }
+  } finally { lock.releaseLock(); }
+  if (empty) return reply_(from, 'זה היה מוחק את כל הרישום, אז לא שיניתי.');
+  if (!ok) return reply_(from, 'הרישום השתנה בינתיים, ולא תיקנתי. כתבו "גבאי" כדי לראות מה המצב.');
+  alyLog_(from, 'רישום תוקן', `${ses.minyan}, שבת ${ses.ymd}, בהודעה אחרי השמירה`);
+  return buttons_(from, `תוקן ונשמר ✅ ${ses.minyan}, שבת ${ses.label}\n\n${was.join('\n')}`.slice(0, ALIYOT.maxCard), [[ALY_ACT_ + 'fix:' + ses.id, 'להציג את הרישום']]);
 }
 
 function alyAction_(from, action) {
@@ -244,7 +315,8 @@ function alyAction_(from, action) {
     case 'yes': return alyClaim_(from, me, id, false);
     case 'fix': return alyClaim_(from, me, id, true);
     case 'no': alyLog_(from, 'לא היה גבאי', `שבת מספר ${id}`); return reply_(from, 'תודה, שבוע טוב!');
-    case 'nonotes': return alyNotes_(from, '');
+    case 'note': return alyAskNote_(from);
+    case 'nonotes': return alyNotes_(from, '');         // כפתור מהנוסח הקודם, שאולי עוד מופיע בשיחה
     case 'save': return alySave_(from, me, false);
     case 'savefix': return alySave_(from, me, true);
     case 'redo': return alyRedo_(from);
@@ -255,9 +327,9 @@ function alyAction_(from, action) {
 
 // ---------- הרישום עצמו ----------
 
-/** גבאי לוקח את הרישום של מניין אחד בשבת אחת. fix = לפתוח מחדש רישום שכבר נשמר. */
-function alyClaim_(from, me, id, fix) {
-  let ses, outcome;
+/** גבאי לוקח את הרישום של מניין אחד בשבת אחת. fix = לפתוח מחדש רישום שכבר נשמר. rows = תיקון שכבר נכתב, ומוצג בסיכום. */
+function alyClaim_(from, me, id, fix, rows) {
+  let ses, outcome, st;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -274,7 +346,9 @@ function alyClaim_(from, me, id, fix) {
       alySet_(ses, 'gabbai', me[0].name); alySet_(ses, 'phone', from);
       alySet_(ses, 'status', ALY_ST_.busy);
       alySet_(ses, 'updated', alyNow_());
-      alyPutState_(from, { id: ses.id, step: 'names', fix: wasSaved, prev });
+      st = { id: ses.id, step: 'names', fix: wasSaved, prev };
+      if (wasSaved) alyLoad_(st, ses);                  // בתיקון מתחילים ממה שנשמר, לא מדף ריק
+      alyPutState_(from, st);
       outcome = 'go';
     }
   } finally { lock.releaseLock(); }
@@ -286,45 +360,134 @@ function alyClaim_(from, me, id, fix) {
     case 'nothing': return alyClaim_(from, me, id, false);
   }
   alyLog_(from, fix ? 'תיקון רישום' : 'התחלת רישום', what);
-  return alyAskNames_(from, ses);
+  if (st.aliyot && rows) return alyPatch_(from, st, rows);
+  return st.aliyot ? alyConfirm_(from, st, 'זה מה שנשמר. ') : alyAskNames_(from, ses);
+}
+
+/** רישום שמור חוזר לסיכום, כדי שאפשר יהיה לתקן בו שורה אחת. */
+function alyLoad_(st, ses) {
+  const rows = alyAliyot_(ses.id);
+  if (!rows.length) return;
+  st.aliyot = alyCheck_(rows.map(r => ({ label: String(r[4]), name: clean_(r[5], ALIYOT.maxName), detail: clean_(r[8], ALIYOT.maxDetail) })), ses.id);
+  st.notes = ses.notes; st.step = 'confirm';
 }
 
 function alyAskNames_(from, ses) {
-  return reply_(from, `מי עלה לתורה? (${ses.minyan}, שבת ${ses.label})\n\n` +
-    'כתבו בהודעה אחת, שם בכל שורה, לפי הסדר:\n' + ALIYOT.order.join('\n') + '\n\n' +
-    'עלייה נוספת כותבים עם השם שלה, למשל:\nהוספה: דוד לוי\n\nלעצירה: ביטול');
+  return reply_(from, `*מי עלה לתורה?*\n${ses.minyan}, שבת ${ses.label}\n\n` +
+    'הרישום עוזר לחלק את העליות בצורה הוגנת, ולדעת בסוף השנה מי עלה ומתי.\n\n' +
+    'כתבו בהודעה אחת רק את השמות, שם בכל שורה, לפי הסדר. את "כהן, לוי, שלישי" אני מוסיף לבד. למשל:\n\n' +
+    'אברהם כהן\nיצחק לוי\nיעקב ישראלי (אורח)\n\n' +
+    'זוכרים מי הגביה וגלל? מוסיפים בסוף:\nהגבהה: דוד לוי\nגלילה: משה כהן\n\nלעצירה: ביטול');
 }
 
 function alyStep_(from, st, text) {
-  if (ALY_STOP_RE_.test(norm_(text))) return alyAbort_(from);
+  const t = norm_(text);
+  if (ALY_STOP_RE_.test(t)) return alyAbort_(from);
+  if (st.step === 'notes') return alyNotes_(from, text);
   if (st.step === 'names') {
     const parsed = alyParse_(text);
     if (parsed.error) return reply_(from, parsed.error);
-    // שגיאות כתיב: משווים לשמות מוכרים. [עלייה, שם, הצעה לתיקון, מוכר]
-    const known = alyKnown_(st.id);
-    st.aliyot = parsed.list.map(a => { const m = alyMatch_(a[1], known); return [a[0], m.name, m.suggest || '', m.known ? 1 : 0]; });
-    st.step = 'notes';
+    st.aliyot = alyCheck_(parsed.list, st.id);
+    st.step = 'confirm';
     alyPutState_(from, st);
-    return buttons_(from, `קיבלתי ${parsed.list.length} עולים.\n\nיש הערות לשבת הזו? למשל: בר מצווה, חתן, אורח, מי הגביה וגלל.\nכתבו אותן, או לחצו "אין הערות".`,
-      [[ALY_ACT_ + 'nonotes', 'אין הערות']]);
+    return alyConfirm_(from, st, '');
   }
-  if (st.step === 'notes') return alyNotes_(from, text);
-  return alyConfirm_(from, st, 'כדי לסיים בחרו באחד הכפתורים. לעצירה: ביטול\n\n');
+  // הסיכום מוצג: שמירה, הערה, תיקון של שורה, או רשימה חדשה
+  if (ALY_SAVE_RE_.test(t) && !st.aliyot.some(a => a.suggest)) return alySave_(from, alyMine_(from), false);
+  const note = text.match(ALY_NOTE_RE_);
+  if (note) return alyNotes_(from, note[1]);
+  const rows = alyLines_(text);
+  if (rows.length && rows.length <= ALIYOT.maxLines && rows.every(r => r.label)) return alyPatch_(from, st, rows);
+  if (rows.length >= 3) {
+    const parsed = alyParse_(text);
+    if (parsed.error) return reply_(from, parsed.error);
+    st.aliyot = alyCheck_(parsed.list, st.id);
+    alyPutState_(from, st);
+    return alyConfirm_(from, st, 'החלפתי את הרשימה. ');
+  }
+  return alyConfirm_(from, st, 'לא הבנתי. כדי לסיים בחרו באחד הכפתורים.\n\n');
+}
+
+/** "רביעי: דוד לוי" בזמן הסיכום: מחליף רק את השורה הזו. עלייה שלא הייתה ברשימה נוספת במקומה, ו"רביעי: -" מוחק. */
+function alyPatch_(from, st, rows) {
+  const list = alyMerge_(st.aliyot, alyCheck_(rows, st.id));
+  if (!list.length) return alyConfirm_(from, st, 'זה היה מוחק את כל הרשימה, אז לא שיניתי.\n\n');
+  st.aliyot = list;
+  alyPutState_(from, st);
+  return alyConfirm_(from, st, 'עדכנתי. ');
+}
+
+function alyMerge_(old, rows) {
+  const list = old.slice();
+  rows.forEach(r => {
+    const i = list.findIndex(a => a.label === r.label);
+    if (alyBlank_(r.name)) { if (i >= 0) list.splice(i, 1); }
+    else if (i >= 0) list[i] = r;
+    else list.push(r);
+  });
+  const rank = a => {
+    if (/^הוספה/.test(a.label)) return ALIYOT.order.length - 1.5;      // בין שביעי למפטיר
+    const i = ALIYOT.order.indexOf(a.label), x = ALIYOT.extras.indexOf(a.label);
+    return i >= 0 ? i : ALIYOT.order.length + (x >= 0 ? x + 1 : 0);
+  };
+  return list.map((a, i) => [a, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+}
+
+const alyBlank_ = name => !name || /^[-–.]+$/.test(name) || /^(אין|ללא)$/.test(name);
+const alyCount_ = list => list.filter(a => ALIYOT.extras.indexOf(a.label) < 0).length;
+
+/** שגיאות כתיב: משווים לשמות מוכרים. כל עולה: { label, name, detail, suggest: הצעה לתיקון, known: שם מוכר, unsure } */
+function alyCheck_(list, id) {
+  const known = alyKnown_(id);
+  return list.map(a => {
+    const m = alyMatch_(a.name, known);
+    return { label: a.label, name: m.name, detail: a.detail || '', suggest: m.suggest || '', known: !!m.known, unsure: !!a.unsure };
+  });
+}
+
+/**
+ * השורות כמו שנכתבו: { label, name, detail }. label ריק = לא נכתב שם עלייה.
+ * שם העלייה מזוהה עם נקודתיים או מקף ("שלישי: דוד"), וגם בלעדיהם ("שלישי דוד").
+ * "כהן" ו"לוי" הם גם שמות משפחה, ולכן בלי נקודתיים הם שם עלייה רק כששורה אחרת כתובה כך בוודאות ("שלישי דוד").
+ */
+function alyLines_(text) {
+  let lines = String(text || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (lines.length === 1 && /[,،]/.test(lines[0])) lines = lines[0].split(/[,،](?![^()]*\))/).map(l => l.trim()).filter(Boolean);
+  // "פלוני הגביה ואלמוני גלל" בשורה אחת
+  lines = [].concat.apply([], lines.map(l => { const m = l.match(/^(.+?) הגביה[,.]? ו?(.+) גלל\.?$/); return m ? ['הגבהה: ' + m[1], 'גלילה: ' + m[2]] : [l]; }));
+  const canon = l => ALY_ALIAS_[l] || l;
+  const names = ALIYOT.order.concat(ALIYOT.extras);
+  const family = l => l === 'כהן' || l === 'לוי';
+  let sure = false;
+  const rows = lines.map(l => {
+    const detail = [];
+    let t = l.replace(/^\d{1,2}[.)]\s*/, '').replace(/\(([^()]*)(?:\)|$)/g, (_, d) => { if (d.trim()) detail.push(d.trim()); return ' '; }).replace(/\s+/g, ' ').trim();
+    if (!t) { t = detail.join(', '); detail.length = 0; }                  // כל השורה בסוגריים: זה השם
+    const row = { label: '', name: t, detail: clean_(detail.join(', '), ALIYOT.maxDetail), family: '' };
+    let m = t.match(/^([^:]{1,20}?)\s*:\s*(.*)$/);                          // "הגבהה: דוד": כל שם עלייה, עם נקודתיים
+    if (m) { row.label = canon(clean_(m[1], 20)); row.name = m[2]; }
+    else if ((m = t.match(/^(\S+)( \d)?(?: [-–])? (.+)$/)) && (names.indexOf(canon(m[1])) >= 0 || m[1] === 'הוספה')) {
+      const dash = / [-–] /.test(t.slice(0, t.length - m[3].length));      // מקף יש גם בשמות, ולכן רק אחרי שם עלייה מוכר
+      if (family(m[1]) && !dash) row.family = m[1];
+      else { row.label = canon(m[1]) + (m[1] === 'הוספה' ? m[2] || '' : ''); row.name = m[3]; if (!dash && ALIYOT.order.indexOf(row.label) >= 2 && row.label !== 'מפטיר') sure = true; }
+    } else if ((m = t.match(/^(.+) (הגביה|גלל)$/))) { row.label = canon(m[2]); row.name = m[1]; }
+    row.name = clean_(row.name, ALIYOT.maxName);
+    return row;
+  });
+  if (sure) rows.forEach(r => {
+    if (r.family && !rows.some(x => x.label === r.family)) { r.label = r.family; r.name = clean_(r.name.slice(r.family.length), ALIYOT.maxName); }
+  });
+  return rows.map(r => ({ label: r.label, name: r.name, detail: r.detail }));
 }
 
 /** רשימת העולים מהודעה אחת. שורה בלי שם עלייה מקבלת את העלייה הבאה לפי הסדר; "הוספה: שם" נשארת כמו שנכתבה. */
 function alyParse_(text) {
-  let lines = String(text || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  if (lines.length === 1 && /[,،]/.test(lines[0])) lines = lines[0].split(/[,،]/).map(l => l.trim()).filter(Boolean);
-  if (!lines.length) return { error: 'לא מצאתי שמות. כתבו שם בכל שורה, לפי סדר העליות.' };
-  if (lines.length > ALIYOT.maxLines) return { error: `זה יותר מ-${ALIYOT.maxLines} שורות. כתבו רק את העולים, שם בכל שורה. הערות יבואו בשלב הבא.` };
-  const rows = lines.map(l => {
-    l = l.replace(/^\d{1,2}[.)]\s*/, '');
-    // "הגבהה: דוד" (כל שם עלייה, עם נקודתיים), או "מפטיר - דוד" (מקף רק אחרי שם עלייה מוכר, כי מקף יש גם בשמות)
-    let m = l.match(/^([^:]{1,20}?)\s*:\s*(.*)$/);
-    if (!m) { m = l.match(/^(\S+(?: \d)?) [-–] (.+)$/); if (m && ALIYOT.order.indexOf(m[1]) < 0 && !/^הוספה/.test(m[1])) m = null; }
-    return m ? { label: clean_(m[1], 20), name: clean_(m[2], ALIYOT.maxName) } : { label: '', name: clean_(l, ALIYOT.maxName) };
-  });
+  const rows = alyLines_(text);
+  if (!rows.length) return { error: 'לא מצאתי שמות. כתבו שם בכל שורה, לפי סדר העליות.' };
+  if (rows.length > ALIYOT.maxLines) return { error: `זה יותר מ-${ALIYOT.maxLines} שורות. כתבו רק את העולים, שם בכל שורה. הערה אפשר להוסיף אחר כך.` };
+  // כמעט כל השורות עם שם עלייה, ואחת בלי: כנראה התיקון האוטומטי של הטלפון שינה אותו ("רביעי" -> "רביבי")
+  const labelled = rows.filter(r => ALIYOT.order.indexOf(r.label) >= 0).length;
+  if (labelled >= 3) rows.forEach(r => { if (!r.label && !alyBlank_(r.name)) r.unsure = true; });
   const used = rows.map(r => r.label).filter(Boolean);
   const free = ALIYOT.order.filter(a => used.indexOf(a) < 0);
   const plain = rows.filter(r => !r.label);
@@ -337,15 +500,24 @@ function alyParse_(text) {
     else if (i < free.length - (maftirLast ? 1 : 0)) r.label = free[i];
     else r.label = 'הוספה' + (extra > 1 ? ' ' + (++n) : '');
   });
-  const list = rows.filter(r => r.name && !/^[-–.]+$/.test(r.name) && !/^(אין|ללא)$/.test(r.name)).map(r => [r.label, r.name]);
+  const list = rows.filter(r => !alyBlank_(r.name));
   if (!list.length) return { error: 'לא מצאתי שמות. כתבו שם בכל שורה, לפי סדר העליות.' };
   return { list };
+}
+
+function alyAskNote_(from) {
+  const st = alyState_(from);
+  if (!st || !st.aliyot) return reply_(from, 'אין רישום פתוח. כתבו "גבאי" כדי להתחיל.');
+  st.step = 'notes';
+  alyPutState_(from, st);
+  return reply_(from, 'מה לרשום? למשל: בר מצווה, חתן, אורח מיוחד.\nבלי הערה: אין');
 }
 
 function alyNotes_(from, text) {
   const st = alyState_(from);
   if (!st || !st.aliyot) return reply_(from, 'אין רישום פתוח. כתבו "גבאי" כדי להתחיל.');
-  st.notes = clean_(text, ALIYOT.maxNotes); st.step = 'confirm';
+  const n = clean_(text, ALIYOT.maxNotes);
+  st.notes = alyBlank_(n) ? '' : n; st.step = 'confirm';
   alyPutState_(from, st);
   return alyConfirm_(from, st, '');
 }
@@ -353,14 +525,21 @@ function alyNotes_(from, text) {
 function alyConfirm_(from, st, head) {
   const ses = alySession_(st.id);
   if (!ses) { alyClearState_(from); return reply_(from, 'לא מצאתי את השבת הזו. כתבו "גבאי" כדי להתחיל מחדש.'); }
-  const fixes = st.aliyot.filter(a => a[2]).length;
-  const body = head + `*לבדיקה לפני שמירה*\n${ses.minyan} · שבת ${ses.label} (${alyShort_(ses.ymd)})\n\n` +
-    st.aliyot.map(a => `${a[0]}: ${a[1]}` + (a[2] ? ` ← ${a[2]}?` : a[3] ? ' ✓' : '')).join('\n') + `\n\nהערות: ${st.notes || 'אין'}` +
-    (st.aliyot.some(a => a[3]) ? '\n\n✓ שם מוכר' : '');
-  // שם דומה לשם מוכר לא מתוקן לבד: הגבאי בוחר. שני אנשים שונים יכולים להיבדל באות אחת
-  if (fixes) return buttons_(from, body + '\n\n' + (fixes === 1 ? 'שם אחד דומה לשם מוכר (מסומן בחץ). לתקן לפיו?' : `${fixes} שמות דומים לשמות מוכרים (מסומנים בחץ). לתקן לפיהם?`),
-    [[ALY_ACT_ + 'savefix', 'לתקן ולשמור'], [ALY_ACT_ + 'save', 'לשמור כמו שכתבתי'], [ALY_ACT_ + 'redo', 'לכתוב מחדש']]);
-  return buttons_(from, body, [[ALY_ACT_ + 'save', 'שמור'], [ALY_ACT_ + 'redo', 'לתקן'], [ALY_ACT_ + 'abort', 'ביטול']]);
+  const fixes = st.aliyot.filter(a => a.suggest).length, unsure = st.aliyot.filter(a => a.unsure);
+  const line = a => `${a.label}: ${a.name}` + (a.suggest ? ` ← ${a.suggest}?` : a.known ? ' ✓' : '') + (a.detail ? ` (${a.detail})` : '') + (a.unsure ? ' ⚠️' : '');
+  const example = (unsure[0] || st.aliyot.find(a => a.label === 'שלישי') || st.aliyot[0]).label;
+  const body = head + `*לבדיקה לפני שמירה*\n${ses.minyan} · שבת ${ses.label} (${alyShort_(ses.ymd)})\n\n` + st.aliyot.map(line).join('\n') +
+    (st.notes ? `\n\nהערה: ${st.notes}` : '') +
+    (st.aliyot.some(a => a.known) ? '\n\n✓ שם מוכר' : '') +
+    (unsure.length ? `\n\n⚠️ לא זיהיתי שם עלייה בשורה הזו, ורשמתי לפי הסדר (${unsure.map(a => a.label).join(', ')}). כדאי לבדוק.` : '') +
+    // שם דומה לשם מוכר לא מתוקן לבד: הגבאי בוחר. שני אנשים שונים יכולים להיבדל באות אחת
+    (!fixes ? '' : fixes === 1 ? '\n\nשם אחד דומה לשם מוכר (מסומן בחץ). לתקן לפיו?' : `\n\n${fixes} שמות דומים לשמות מוכרים (מסומנים בחץ). לתקן לפיהם?`) +
+    `\n\nטעות בשורה אחת? כתבו רק אותה, למשל:\n${example}: דוד לוי`;
+  const btns = fixes ? [[ALY_ACT_ + 'savefix', 'לתקן ולשמור'], [ALY_ACT_ + 'save', 'לשמור כמו שכתבתי'], [ALY_ACT_ + 'note', 'להוסיף הערה']]
+    : [[ALY_ACT_ + 'save', 'שמור'], [ALY_ACT_ + 'note', st.notes ? 'לשנות את ההערה' : 'להוסיף הערה'], [ALY_ACT_ + 'redo', 'לכתוב מחדש']];
+  if (body.length <= ALIYOT.maxCard) return buttons_(from, body, btns);
+  reply_(from, body);
+  return buttons_(from, 'לשמור את הרישום?', btns);
 }
 
 function alyRedo_(from) {
@@ -373,7 +552,7 @@ function alyRedo_(from) {
 
 function alySave_(from, me, fixNames) {
   const st = alyState_(from);
-  if (!st || st.step !== 'confirm' || !st.aliyot) return reply_(from, 'אין רישום שמחכה לשמירה. כתבו "גבאי" כדי לראות מה פתוח.');
+  if (!st || !st.aliyot) return reply_(from, 'אין רישום שמחכה לשמירה. כתבו "גבאי" כדי לראות מה פתוח.');
   let ses, ok = false;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -381,18 +560,25 @@ function alySave_(from, me, fixNames) {
     ses = alySession_(st.id);
     // רק מי שמחזיק ברישום שומר. גבאי אחר שלקח אותו בינתיים (אחרי 6 שעות) הוא הקובע
     if (ses && ses.status === ALY_ST_.busy && ses.phone === from) {
-      const sh = alyTab_('ali'), now = alyNow_();
-      const data = sh.getDataRange().getValues();
-      for (let r = data.length - 1; r >= 1; r--) if (String(data[r][0]) === ses.id) sh.deleteRow(r + 1);   // תיקון מחליף את הרישום הקודם
-      st.aliyot.forEach(a => sh.appendRow([Number(ses.id), ses.ymd, ses.label, ses.minyan, a[0], (fixNames && a[2]) || a[1], me[0].name, now]));
-      alySet_(ses, 'notes', st.notes || ''); alySet_(ses, 'status', ALY_ST_.saved); alySet_(ses, 'updated', now);
+      alyWrite_(ses, st.aliyot, st.notes || '', me[0].name, fixNames);
       ok = true;
     }
   } finally { lock.releaseLock(); }
   alyClearState_(from);
   if (!ok) return reply_(from, 'הרישום הזה כבר לא פתוח על שמך, ולא שמרתי. כתבו "גבאי" כדי לראות מה המצב.');
-  alyLog_(from, st.fix ? 'רישום תוקן' : 'רישום נשמר', `${ses.minyan}, שבת ${ses.ymd}, ${st.aliyot.length} עולים`);
-  return reply_(from, `נשמר ✅ ${st.aliyot.length} עולים, ${ses.minyan}, שבת ${ses.label}.\nתודה ${firstName_(me[0].name)}!\n\nלתיקון: גבאי תיקון`);
+  alyLog_(from, st.fix ? 'רישום תוקן' : 'רישום נשמר', `${ses.minyan}, שבת ${ses.ymd}, ${alyCount_(st.aliyot)} עולים`);
+  return buttons_(from, `נשמר ✅ ${alyCount_(st.aliyot)} עולים, ${ses.minyan}, שבת ${ses.label}.\nתודה ${firstName_(me[0].name)}! זה הכול.\n\nנזכרתם בטעות? אפשר לתקן גם עכשיו, כותבים רק את השורה, למשל:\nרביעי: דוד לוי`,
+    [[ALY_ACT_ + 'fix:' + ses.id, 'לתקן את הרישום']]);
+}
+
+/** כותב רישום אחד לגיליון, במקום מה שהיה בו. קוראים לזה בתוך נעילה. */
+function alyWrite_(ses, list, notes, gabbai, fixNames) {
+  const sh = alyTab_('ali'), now = alyNow_();
+  const data = sh.getDataRange().getValues();
+  for (let r = data.length - 1; r >= 1; r--) if (String(data[r][0]) === ses.id) sh.deleteRow(r + 1);
+  if (!data[0][8]) sh.getRange(1, 9).setValue(ALY_TABS_.ali[1][8]);         // גיליון שנוצר לפני שהייתה עמודת "פרטים"
+  list.forEach(a => sh.appendRow([Number(ses.id), ses.ymd, ses.label, ses.minyan, a.label, (fixNames && a.suggest) || a.name, gabbai, now, a.detail]));
+  alySet_(ses, 'notes', notes); alySet_(ses, 'status', ALY_ST_.saved); alySet_(ses, 'updated', now);
 }
 
 /** עצירה באמצע: רישום חדש חוזר ל"ממתין" (גבאי אחר יכול לקחת), תיקון משאיר את מה שנשמר קודם. */

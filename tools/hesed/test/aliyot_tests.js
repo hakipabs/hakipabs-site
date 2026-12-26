@@ -109,7 +109,8 @@ window.runAliyotTests = function () {
   reset();
   check('"yes" is handled', tap(G1, 'g:yes:1') === 'handled');
   check('the session is taken by that gabbai', ses(1)[4] === 'בתהליך' && ses(1)[6] === 'דוד כהן' && ses(1)[7] === G1, ses(1));
-  check('the gabbai is asked for the names, in order', /מי עלה לתורה/.test(lastText(G1)) && lastText(G1).includes(A) && lastText(G1).includes('כהן\nלוי\nשלישי\nרביעי\nחמישי\nשישי\nשביעי\nמפטיר'), lastText(G1));
+  check('the gabbai is asked for names only, with the reason and an example', /מי עלה לתורה/.test(lastText(G1)) && lastText(G1).includes(A) && /לחלק את העליות בצורה הוגנת/.test(lastText(G1))
+    && /רק את השמות/.test(lastText(G1)) && lastText(G1).includes('אברהם כהן\nיצחק לוי') && !lastText(G1).includes('כהן\nלוי\nשלישי'), lastText(G1));
   reset(); tap(G2, 'g:yes:1');
   check('a second gabbai is told who is on it', /דוד כהן כבר רושם/.test(lastText(G2)) && ses(1)[7] === G1, lastText(G2));
   reset(); tap(G1, 'g:yes:99');
@@ -122,11 +123,9 @@ window.runAliyotTests = function () {
   check('too many lines are refused', (text(G1, Array(15).fill('שם').join('\n')), /יותר מ-14 שורות/.test(lastText(G1))), lastText(G1));
   reset();
   check('the names are handled', text(G1, EIGHT.join('\n')) === 'handled');
-  check('the count comes back, with a "no notes" button', /קיבלתי 8 עולים/.test(lastText(G1)) && btnIds(G1).join() === 'g:nonotes', last(G1));
-  itap(G1, 'g:nonotes');
-  check('the summary lists every aliyah', /לבדיקה לפני שמירה/.test(lastText(G1)) && lastText(G1).includes('כהן: אברהם כהן\nלוי: יצחק לוי\nשלישי: יעקב ישראלי') && lastText(G1).includes('מפטיר: יששכר ה')
-    && lastText(G1).includes('הערות: אין') && lastText(G1).includes('פרשת ויגש (19.12)'), lastText(G1));
-  check('three buttons: save, fix, cancel', btnIds(G1).join() === 'g:save,g:redo,g:abort' && btnTitles(G1).every(t => t.length <= 20), last(G1));
+  check('the summary comes at once, with every aliyah', /לבדיקה לפני שמירה/.test(lastText(G1)) && lastText(G1).includes('כהן: אברהם כהן\nלוי: יצחק לוי\nשלישי: יעקב ישראלי') && lastText(G1).includes('מפטיר: יששכר ה')
+    && !/הערה:/.test(lastText(G1)) && __sent.length === 1 && lastText(G1).includes('פרשת ויגש (19.12)'), lastText(G1));
+  check('three buttons: save, note, write again', btnIds(G1).join() === 'g:save,g:note,g:redo' && btnTitles(G1).every(t => t.length <= 20), last(G1));
   check('nothing is stored before "save"', tab('עליות').length === 1 && ses(1)[4] === 'בתהליך', tab('עליות'));
   reset(); text(G1, 'אוקיי');
   check('text at the confirm step shows the summary again', /כדי לסיים בחרו באחד הכפתורים/.test(lastText(G1)) && btnIds(G1).length === 3 && tab('עליות').length === 1, lastText(G1));
@@ -135,7 +134,7 @@ window.runAliyotTests = function () {
   check('a row per aliyah', tab('עליות').length === 9 && JSON.stringify(tab('עליות')[1].slice(0, 7)) === JSON.stringify([1, '2026-12-19', 'פרשת ויגש', A, 'כהן', 'אברהם כהן', 'דוד כהן'])
     && tab('עליות')[8][4] === 'מפטיר' && tab('עליות')[8][5] === 'יששכר ה' && tab('עליות')[1][7] instanceof Date, tab('עליות'));
   check('the session is saved', ses(1)[4] === 'נרשם' && ses(1)[6] === 'דוד כהן' && ses(1)[8] === '', ses(1));
-  check('the gabbai is thanked', /נשמר ✅ 8 עולים/.test(lastText(G1)) && /תודה דוד/.test(lastText(G1)), lastText(G1));
+  check('the gabbai is thanked, told it is done, and can fix', /נשמר ✅ 8 עולים/.test(lastText(G1)) && /תודה דוד! זה הכול/.test(lastText(G1)) && btnIds(G1).join() === 'g:fix:1' && btnTitles(G1).every(t => t.length <= 20), last(G1));
   reset(); itap(G1, 'g:save');
   check('a second "save" stores nothing', /אין רישום שמחכה לשמירה/.test(lastText(G1)) && tab('עליות').length === 9, lastText(G1));
   reset();
@@ -144,9 +143,11 @@ window.runAliyotTests = function () {
   // 7. The other minyan: one line with commas, a typed note, "fix", "cancel"
   reset(); tap(G3, 'g:yes:2');
   text(G3, 'א א, ב ב, ג ג, ד ד, ה ה, ו ו, ז ז, ח ח');
-  check('one line with commas is eight names', /קיבלתי 8 עולים/.test(lastText(G3)), lastText(G3));
+  check('one line with commas is eight names', lastText(G3).includes('כהן: א א') && lastText(G3).includes('מפטיר: ח ח'), lastText(G3));
+  itap(G3, 'g:note');
+  check('the note button asks for the note', /מה לרשום/.test(lastText(G3)), lastText(G3));
   text(G3, 'בר מצווה של\nנחום. הגביה: פלוני');
-  check('a typed note appears in the summary, on one line', lastText(G3).includes('הערות: בר מצווה של נחום. הגביה: פלוני') && lastText(G3).includes('מפטיר: ח ח'), lastText(G3));
+  check('a typed note appears in the summary, on one line', lastText(G3).includes('הערה: בר מצווה של נחום. הגביה: פלוני') && lastText(G3).includes('מפטיר: ח ח'), lastText(G3));
   reset(); itap(G3, 'g:redo');
   check('"fix" asks for the names again', /מי עלה לתורה/.test(lastText(G3)) && tab('עליות').length === 9, lastText(G3));
   reset(); text(G3, 'ביטול');
@@ -165,10 +166,9 @@ window.runAliyotTests = function () {
   check('five hours later the session is still held', /יוסי ישראלי כבר רושם/.test(lastText(G1)) && ses(2)[7] === G3, lastText(G1));
   at('2026-12-20T00:30:00+02:00'); reset(); tap(G1, 'g:yes:2');
   check('after six hours another gabbai can take it', /מי עלה לתורה/.test(lastText(G1)) && ses(2)[6] === 'דוד כהן' && ses(2)[7] === G1, [lastText(G1), ses(2)]);
-  text(G1, 'כהן א\nלוי ב\nשלישי ג');
-  itap(G1, 'g:nonotes');
-  check('fewer names: the first aliyot, in order', lastText(G1).includes('כהן: כהן א\nלוי: לוי ב\nשלישי: שלישי ג\n\nהערות'), lastText(G1));
-  Object.keys(__cache).filter(k => k === 'aly:st:' + G3).forEach(k => { __cache[k] = JSON.stringify({ id: '2', step: 'confirm', aliyot: [['כהן', 'ישן']], notes: '' }); });
+  text(G1, 'דן א\nגד ב\nאשר ג');
+  check('fewer names: the first aliyot, in order', lastText(G1).includes('כהן: דן א\nלוי: גד ב\nשלישי: אשר ג\n\nטעות'), lastText(G1));
+  Object.keys(__cache).filter(k => k === 'aly:st:' + G3).forEach(k => { __cache[k] = JSON.stringify({ id: '2', step: 'confirm', aliyot: [{ label: 'כהן', name: 'ישן' }], notes: '' }); });
   reset(); itap(G3, 'g:save');
   check('the gabbai who lost the session cannot save over it', /כבר לא פתוח על שמך/.test(lastText(G3)) && tab('עליות').length === 9 && ses(2)[4] === 'בתהליך', lastText(G3));
   itap(G1, 'g:save');
@@ -178,30 +178,38 @@ window.runAliyotTests = function () {
   at('2026-12-20T10:00:00+02:00'); reset(); tap(G2, 'g:yes:1');
   check('"yes" on a saved session offers a fix', /כבר נשמר \(דוד כהן\)/.test(lastText(G2)) && btnIds(G2).join() === 'g:fix:1', last(G2));
   reset(); itap(G2, 'g:fix:1');
-  check('the fix reopens the session', /מי עלה לתורה/.test(lastText(G2)) && ses(1)[4] === 'בתהליך' && ses(1)[6] === 'משה לוי' && tab('עליות').filter(r => r[0] === 1).length === 8, ses(1));
+  check('the fix reopens the session with what was saved', /זה מה שנשמר/.test(lastText(G2)) && lastText(G2).includes('כהן: אברהם כהן') && lastText(G2).includes('מפטיר: יששכר ה') && ses(1)[4] === 'בתהליך' && ses(1)[6] === 'משה לוי' && tab('עליות').filter(r => r[0] === 1).length === 8, ses(1));
   reset(); text(G2, 'בטל');
   check('cancelling a fix keeps the saved record and its gabbai', /הרישום הקודם נשאר/.test(lastText(G2)) && ses(1)[4] === 'נרשם' && ses(1)[6] === 'דוד כהן' && ses(1)[7] === G1
     && tab('עליות').filter(r => r[0] === 1).length === 8, [lastText(G2), ses(1)]);
   reset(); text(G1, 'גבאי תיקון');
-  check('"גבאי תיקון" reopens the gabbai\'s saved minyan', /מי עלה לתורה/.test(lastText(G1)) && lastText(G1).includes(A) && ses(1)[4] === 'בתהליך', lastText(G1));
+  check('"גבאי תיקון" reopens the gabbai\'s saved minyan', /זה מה שנשמר/.test(lastText(G1)) && lastText(G1).includes(A) && ses(1)[4] === 'בתהליך', lastText(G1));
   text(G1, EIGHT.slice(0, 7).concat(['אורח אחד', 'יששכר ה']).join('\n'));
-  text(G1, 'תוקן');
+  check('a whole new list replaces the old one', /החלפתי את הרשימה/.test(lastText(G1)), lastText(G1));
+  text(G1, 'הערה: תוקן');
   check('nine names: the extra one sits between the seventh and the maftir', lastText(G1).includes('שביעי: יהודה ד\nהוספה: אורח אחד\nמפטיר: יששכר ה'), lastText(G1));
   itap(G1, 'g:save');
   check('the fix replaces the old rows and leaves the other minyan alone', tab('עליות').filter(r => r[0] === 1).length === 9 && tab('עליות').filter(r => r[0] === 2).length === 3 && tab('עליות').length === 13
     && tab('עליות').some(r => r[0] === 1 && r[4] === 'הוספה' && r[5] === 'אורח אחד') && ses(1)[8] === 'תוקן' && ses(1)[4] === 'נרשם', tab('עליות'));
   reset(); text(G3, 'גבאי תיקון');
-  check('"גבאי תיקון" works on the minyan of whoever asks', /מי עלה לתורה/.test(lastText(G3)) && lastText(G3).includes(B), lastText(G3));
+  check('"גבאי תיקון" works on the minyan of whoever asks', /זה מה שנשמר/.test(lastText(G3)) && lastText(G3).includes(B), lastText(G3));
   text(G3, 'ביטול');
 
   // 10. Reading a list of names
-  const parse = t => (alyParse_(t).list || []).map(a => a.join('=')).join('|');
+  const parse = t => (alyParse_(t).list || []).map(a => a.label + '=' + a.name + (a.detail ? ` [${a.detail}]` : '') + (a.unsure ? '?' : '')).join('|');
+  check('parse: the aliyah written before the name, with no colon', parse('כהן נפתלי כץ\nלוי זבולון\nשלישי יששכר\nרביעי הרב עמוס\nחמישי דן\nששי גד\nשביעי בנימין\nמפטיר הרב יואל')
+    === 'כהן=נפתלי כץ|לוי=זבולון|שלישי=יששכר|רביעי=הרב עמוס|חמישי=דן|שישי=גד|שביעי=בנימין|מפטיר=הרב יואל', parse('כהן נפתלי כץ\nלוי זבולון\nשלישי יששכר'));
+  check('parse: one aliyah spoiled by the phone keyboard takes the missing place and is marked', parse('כהן נפתלי\nלוי זבולון\nשלישי יששכר\nרביבי הרב עמוס\nחמישי דן') === 'כהן=נפתלי|לוי=זבולון|שלישי=יששכר|רביעי=רביבי הרב עמוס?|חמישי=דן', parse('כהן נפתלי\nלוי זבולון\nשלישי יששכר\nרביבי הרב עמוס\nחמישי דן'));
+  check('parse: "כהן" and "לוי" as a family name are not touched', parse('כהן דוד\nלוי משה\nדן א\nהגבהה כהן יוסי\nמפטיר לוי גד') === 'כהן=כהן דוד|לוי=לוי משה|שלישי=דן א|הגבהה=כהן יוסי|מפטיר=לוי גד', parse('כהן דוד\nלוי משה\nדן א\nהגבהה כהן יוסי\nמפטיר לוי גד'));
+  check('parse: brackets are a detail, not part of the name', parse('דן א ( לא חבר בקהילה )\nגד ב (אורח\nאשר (בנו של דן) ג') === 'כהן=דן א [לא חבר בקהילה]|לוי=גד ב [אורח]|שלישי=אשר ג [בנו של דן]', parse('דן א ( לא חבר בקהילה )\nגד ב (אורח\nאשר (בנו של דן) ג'));
+  check('parse: a comma inside brackets does not split', parse('דן (אורח, מחיפה), גד') === 'כהן=דן [אורח, מחיפה]|לוי=גד', parse('דן (אורח, מחיפה), גד'));
+  check('parse: who lifted and who rolled, as people write it', parse('דן\nגד הגביה\nאשר גלל') === 'כהן=דן|הגבהה=גד|גלילה=אשר' && parse('דן\nגד בן דן הגביה אשר כץ גלל') === 'כהן=דן|הגבהה=גד בן דן|גלילה=אשר כץ', parse('דן\nגד בן דן הגביה אשר כץ גלל'));
   check('parse: named aliyot keep their name, the rest fill the order', parse('הגבהה: דן\nא\nמפטיר - ח\nב') === 'הגבהה=דן|כהן=א|מפטיר=ח|לוי=ב', parse('הגבהה: דן\nא\nמפטיר - ח\nב'));
   check('parse: a dash inside a name is not an aliyah', parse('דוד בן-חיים\nמשה - אורח') === 'כהן=דוד בן-חיים|לוי=משה - אורח', parse('דוד בן-חיים\nמשה - אורח'));
   check('parse: numbering is dropped, "-" skips an aliyah', parse('1. א\n2) -\n3. ג') === 'כהן=א|שלישי=ג', parse('1. א\n2) -\n3. ג'));
   check('parse: ten names give two numbered extras', parse(Array.from({ length: 10 }, (_, i) => 'נ' + i).join('\n')).includes('שביעי=נ6|הוספה 1=נ7|הוספה 2=נ8|מפטיר=נ9'), parse(Array.from({ length: 10 }, (_, i) => 'נ' + i).join('\n')));
   check('parse: a named maftir and nine more: the rest are extras', parse('מפטיר: מ\n' + Array.from({ length: 9 }, (_, i) => 'נ' + i).join('\n')).endsWith('שביעי=נ6|הוספה 1=נ7|הוספה 2=נ8'), parse('מפטיר: מ\n' + Array.from({ length: 9 }, (_, i) => 'נ' + i).join('\n')));
-  check('parse: a very long name is cut', alyParse_('א'.repeat(200)).list[0][1].length === 60);
+  check('parse: a very long name is cut', alyParse_('א'.repeat(200)).list[0].name.length === 60);
 
   // 11. The next week: a gabbai writes before the bot does, and a date cell that came back as a Date
   __hebcalItems = [{ title: 'Parashat Vayechi', date: '2026-12-26', category: 'parashat', hebrew: 'פרשת ויחי' }];
@@ -211,7 +219,7 @@ window.runAliyotTests = function () {
   check('no weekly sheet: quiet until 21:30', alyTick_(at('2026-12-26T20:00:00+02:00')) === 'quiet' && tab('שבתות').length === 3);
   at('2026-12-27T08:00:00+02:00'); reset(); text(G3, 'גבאי');
   check('"גבאי" on Sunday opens last Shabbat', tab('שבתות').length === 5 && ses(3)[1] === '2026-12-26' && ses(3)[2] === 'פרשת ויחי' && ses(3)[5] === '' && btnIds(G3).join() === 'g:yes:4', [tab('שבתות'), last(G3)]);
-  itap(G3, 'g:yes:4'); text(G3, 'א\nב'); itap(G3, 'g:nonotes'); itap(G3, 'g:save');
+  itap(G3, 'g:yes:4'); text(G3, 'א\nב'); itap(G3, 'g:save');
   ses(3)[1] = new Date('2026-12-26T00:00:00+02:00');   // Sheets turns a date-like cell into a Date
   reset();
   check('the tick then writes only to the minyan that is still waiting', alyTick_(at('2026-12-27T09:00:00+02:00')) === 'done' && sentTo(G1).length === 1 && sentTo(G2).length === 1 && sentTo(G3).length === 0
@@ -250,21 +258,21 @@ window.runAliyotTests = function () {
   let week = 0, day = new Date('2027-02-07T09:00:00+02:00');
   const record = (names, button) => {          // one full record of the next Shabbat; returns the summary and its buttons
     at(day.toISOString()); day = new Date(day.getTime() + 7 * 86400000); week++;
-    text(G1, 'גבאי'); itap(G1, 'g:yes:' + week); text(G1, names.join('\n')); reset(); itap(G1, 'g:nonotes');
+    text(G1, 'גבאי'); itap(G1, 'g:yes:' + week); reset(); text(G1, names.join('\n'));
     const shown = { text: lastText(G1), ids: btnIds(G1), titles: btnTitles(G1) };
     itap(G1, button || 'g:save');
     return shown;
   };
   const saved = n => tab('עליות').filter(r => r[0] === n).map(r => r[5]);
   let s = record(['אברהם כהן', 'דוד לוו', 'משה ישראלי']);
-  check('week 1: nothing is known, the summary is plain', !/✓|←/.test(s.text) && s.ids.join() === 'g:save,g:redo,g:abort', s);
+  check('week 1: nothing is known, the summary is plain', !/✓|←/.test(s.text) && s.ids.join() === 'g:save,g:note,g:redo', s);
   s = record(['אברהם כהן', 'דוד לוי', 'משה ישראלי']);
   check('week 2: a name written on one Shabbat only is not "known" yet', !/✓|←/.test(s.text), s.text);
   s = record(['אברהם כהן', 'דוד לוי', 'משה ישראלי']);
   check('week 3: a name from two Shabbatot is marked, with a legend', /כהן: אברהם כהן ✓/.test(s.text) && /✓ שם מוכר/.test(s.text) && !/דוד לוי ✓/.test(s.text), s.text);
   s = record(['אברהם כהן', 'דוד לוו', 'משה ישראלי'], 'g:savefix');
   check('a near name: the summary offers the known spelling', /לוי: דוד לוו ← דוד לוי\?/.test(s.text) && /שם אחד דומה לשם מוכר/.test(s.text), s.text);
-  check('a near name: fix and save, save as written, write again', s.ids.join() === 'g:savefix,g:save,g:redo' && s.titles.every(t => t.length <= 20), s);
+  check('a near name: fix and save, save as written, note', s.ids.join() === 'g:savefix,g:save,g:note' && s.titles.every(t => t.length <= 20), s);
   check('"fix and save" writes the known spelling, and only there', saved(4).join() === 'אברהם כהן,דוד לוי,משה ישראלי', saved(4));
   s = record(['אברהם  כהן.', 'דוד לוו', 'משה ישראלי'], 'g:save');
   check('an old slip written once is offered a fix again', /דוד לוו ← דוד לוי\?/.test(s.text), s.text);
@@ -280,10 +288,66 @@ window.runAliyotTests = function () {
   check('two known names equally near: no guess', /רביעי: דו לוי\n/.test(s.text), s.text);
   check('one letter in a long name is offered', /אברהם כהנא ← אברהם כהן\?/.test(s.text) && /2 שמות דומים לשמות מוכרים/.test(s.text), s.text);
   // a fix of a saved record is not compared with itself: "פלוני אלמוני" is in week 6 and in this record only
-  itap(G1, 'g:fix:8'); text(G1, 'פלוני אלמוני\nדן לוי'); reset(); itap(G1, 'g:nonotes');
+  itap(G1, 'g:fix:8'); itap(G1, 'g:redo'); reset(); text(G1, 'פלוני אלמוני\nדן לוי');
   check('fixing a record: its own old rows do not make a name known', /כהן: פלוני אלמוני\nלוי: דן לוי ✓/.test(lastText(G1)), lastText(G1));
   itap(G1, 'g:save');
   check('fixing a record: the new rows replace the old', saved(8).join() === 'פלוני אלמוני,דן לוי', saved(8));
+  // a full evening (all names are made up): the aliyah before each name, brackets, and one word spoiled by the keyboard
+  at(day.toISOString()); day = new Date(day.getTime() + 7 * 86400000); week++;
+  tab('עליות')[0].length = 8;                       // the live sheet was made before the details column
+  text(G1, 'גבאי'); itap(G1, 'g:yes:' + week); reset();
+  text(G1, 'כהן נפתלי כץ\nלוי זבולון ( לא חבר בקהילה )\nשלישי יששכר\nרביבי הרב עמוס דן\nחמישי הרב הושע גד\nשישי נחום\nשביעי בנימין ( בנו של גד )\nמפטיר הרב יואל');
+  check('evening: clean names, the detail beside them, the doubtful line marked', lastText(G1).includes('כהן: נפתלי כץ\nלוי: זבולון (לא חבר בקהילה)\nשלישי: יששכר\nרביעי: רביבי הרב עמוס דן ⚠️\nחמישי: הרב הושע גד')
+    && /לא זיהיתי שם עלייה/.test(lastText(G1)) && lastText(G1).includes('למשל:\nרביעי: דוד לוי'), lastText(G1));
+  reset(); text(G1, 'רביעי: הרב עמוס דן');
+  check('evening: one line is fixed alone', /עדכנתי/.test(lastText(G1)) && lastText(G1).includes('שלישי: יששכר\nרביעי: הרב עמוס דן\nחמישי:') && !/⚠️/.test(lastText(G1)), lastText(G1));
+  text(G1, 'גלילה: גד כץ\nהגבהה: דן כץ\nהוספה: אורח');
+  check('evening: added lines land in their place', lastText(G1).includes('שביעי: בנימין (בנו של גד)\nהוספה: אורח\nמפטיר: הרב יואל\nהגבהה: דן כץ\nגלילה: גד כץ'), lastText(G1));
+  text(G1, 'הוספה: -');
+  check('evening: "-" removes a line', !/הוספה/.test(lastText(G1)), lastText(G1));
+  text(G1, 'מתי מנחה?');
+  check('evening: anything else changes nothing', /לא הבנתי/.test(lastText(G1)) && lastText(G1).includes('רביעי: הרב עמוס דן'), lastText(G1));
+  reset(); text(G1, 'שמור');
+  check('evening: writing "save" saves; lifting and rolling are not counted', /נשמר ✅ 8 עולים/.test(lastText(G1)) && saved(week).length === 10, [lastText(G1), saved(week)]);
+  const evening = tab('עליות').filter(r => r[0] === week);
+  check('evening: the detail has its own column, and the old sheet gets its title', tab('עליות')[0][8] === 'פרטים' && evening[1][5] === 'זבולון' && evening[1][8] === 'לא חבר בקהילה' && evening[0][8] === '', [tab('עליות')[0], evening[1]]);
+  reset(); itap(G1, 'g:fix:' + week);
+  check('evening: a fix starts from what was saved, details included', lastText(G1).includes('לוי: זבולון (לא חבר בקהילה)') && lastText(G1).includes('גלילה: גד כץ'), lastText(G1));
+  text(G1, 'לוי: זבולון כץ'); itap(G1, 'g:save');
+  check('evening: the fix changes one row and keeps the rest', saved(week).length === 10 && saved(week)[1] === 'זבולון כץ' && saved(week)[9] === 'גד כץ', saved(week));
+  // a gabbai who remembers something after the save
+  const mine = () => tab('עליות').filter(r => r[0] === week);
+  reset(); text(G1, 'רביעי: הרב הושע דן (אורח)');
+  check('after save: a line with a colon is fixed and saved at once, and shows what was there', /תוקן ונשמר/.test(lastText(G1)) && lastText(G1).includes('רביעי: הרב הושע דן (אורח) (היה: הרב עמוס דן)')
+    && mine().length === 10 && mine()[3][5] === 'הרב הושע דן' && mine()[3][8] === 'אורח' && ses(week)[4] === 'נרשם', [lastText(G1), mine()]);
+  reset(); text(G1, 'הערה: בר מצווה'); text(G1, 'הערה: קידוש');
+  check('after save: a note is added to the notes', ses(week)[8] === 'בר מצווה; קידוש' && mine().length === 10, ses(week));
+  reset(); text(G1, 'הוספה: אורח\nגלילה: -');
+  check('after save: a line is added in its place, "-" removes one', mine()[7][4] === 'הוספה' && !mine().some(r => r[4] === 'גלילה') && /גלילה: נמחק \(היה: גד כץ\)/.test(lastText(G1)), [lastText(G1), mine()]);
+  reset(); text(G1, 'חמישי נפתלי דן');
+  check('after save: with no colon it is shown first and not saved yet', /עדכנתי/.test(lastText(G1)) && lastText(G1).includes('חמישי: נפתלי דן') && btnIds(G1)[0] === 'g:save' && mine()[4][5] === 'הרב הושע גד', [lastText(G1), mine()]);
+  itap(G1, 'g:save');
+  check('after save: then "save" writes it', mine()[4][5] === 'נפתלי דן' && ses(week)[4] === 'נרשם', mine());
+  reset(); text(G1, 'אוי טעיתי');
+  check('after save: "I made a mistake" gets the way to fix', /כתבו רק את השורה/.test(lastText(G1)) && btnIds(G1).join() === 'g:fix:' + week, last(G1));
+  reset();
+  check('after save: questions and thanks still go to the info bot', ['תודה', 'מתי מנחה', 'שישי מתי מנחה', 'שישי: מתי מנחה?', 'שעה: 5', 'רביעי בערב יש שיעור'].every(t => text(G1, t) === 'skip') && __sent.length === 0, __sent);
+  __cache['req:st:' + G1] = JSON.stringify({ step: 'olim' });
+  const before = JSON.stringify(mine()); text(G1, 'כהן: דן דן');
+  check('after save: a gabbai in the middle of a request is not fixing the record', JSON.stringify(mine()) === before, mine());
+  delete __cache['req:st:' + G1]; Object.keys(__cache).filter(k => k.startsWith('req:st:')).forEach(k => delete __cache[k]);
+  at(new Date(alyNow_().getTime() + 7 * 3600000).toISOString()); reset();
+  check('after save: hours later "חמישי ..." is a day of the week again', text(G1, 'חמישי דן כץ') === 'skip' && __sent.length === 0, __sent);
+  text(G1, 'חמישי: דן כץ');
+  check('after save: hours later a line with a colon still works', mine()[4][5] === 'דן כץ', mine());
+  at(day.toISOString()); reset();
+  check('after save: the next week it does not touch the old record', text(G1, 'חמישי: גד כץ') === 'skip' && mine()[4][5] === 'דן כץ', mine());
+  // a very long summary does not fit in a message with buttons
+  at(day.toISOString()); day = new Date(day.getTime() + 7 * 86400000); week++;
+  text(G1, 'גבאי'); itap(G1, 'g:yes:' + week); reset();
+  text(G1, Array.from({ length: 12 }, (_, i) => 'שם ארוך '.repeat(6) + i + ' (' + 'פרט '.repeat(18) + ')').join('\n'));
+  check('a long summary: the text first, then the buttons', __sent.length === 2 && last(G1).type === 'interactive' && /לשמור את הרישום/.test(lastText(G1)) && __sent[0].type === 'text' && __sent[0].text.body.includes('מפטיר:'), __sent.map(m => m.type));
+  text(G1, 'ביטול');
   // the members list, when it is connected
   __resetSheets({ a: ['תשובות', ['חותמת זמן', 'שם מלא', 'שם לעלייה לתורה (שם עברי ושם האב, למשל: יעקב בן אברהם)', 'טלפון נייד', 'בן 1: שם לעלייה (למשל: משה בן יעקב)']], b: ['בקשות', ['תאריך', 'מאת']] }, 'mem1');
   __books.mem1['תשובות']._data.push(['x', 'יהונתן רוזנברג', 'יהונתן בן שלמה', '050-0000000', 'נועם בן יהונתן']);
