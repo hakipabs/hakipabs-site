@@ -364,6 +364,89 @@ window.runAliyotTests = function () {
   window.__denyBook = '';
   props.setProperty('MEMBERS_SHEET_ID', '');
 
+  // 15. A gabbai asks: who was called on a Shabbat, and when was someone last called
+  const ask = t => JSON.stringify(alyAsk_(t));
+  const asks = (list, want) => { const bad = list.filter(t => ask(t) !== JSON.stringify(want)).map(t => [t, ask(t)]); return [bad.length === 0, bad]; };
+  const forms = (name, list, want) => { const [ok, bad] = asks(list, want); check(name, ok, bad); };
+  forms('ask: who, by portion', ['מי עלה בשבת ויגש', 'מי עלה לתורה בשבת פרשת ויגש?', 'מי עלה בפרשת ויגש', 'מי עלו בשבת ויגש', 'מי היו העולים של שבת ויגש', 'מי עלה שלישי בשבת ויגש?', "מי עלה במניין א' בשבת ויגש"], { who: 'ויגש' });
+  forms('ask: who, last Shabbat', ['מי עלה', 'מי עלה השבת?', 'מי עלה לתורה בשבת האחרונה', 'מי עלה בשבת שעברה', 'מי עלה לאחרונה'], { who: '' });
+  forms('ask: when, as people write it', ['מתי עלה דוד לוי', 'מתי עלה דוד לוי לתורה לאחרונה?', 'מתי פעם אחרונה עלה דוד לוי לתורה', 'מתי דוד לוי עלה', 'מתי בפעם האחרונה עלה דוד לוי?', 'מתי דוד לוי קיבל עלייה', 'מתי הייתה העליה האחרונה של דוד לוי'], { when: 'דוד לוי' });
+  forms('ask: other questions stay with the info bot', ['מתי מנחה', 'מתי עלות השחר', 'מתי עלה השחר', 'מי הרב', 'מי הגבאי', 'מתי השיעור על עלייה לרגל', 'מי עלהו', 'דוד לוי', 'כהן: מי עלה', 'מי עלה\nדוד לוי', ''], null);
+  check('portion: other spellings are the same, near portions are not', alyParsha_('קורח') === alyParsha_('פרשת קרח') && alyParsha_('תצווה') === alyParsha_('פרשת תצוה') && alyParsha_('שלח לך') === alyParsha_('פרשת שלח־לך')
+    && alyParsha_('בחוקותי') === alyParsha_('פרשת בחקתי') && alyParsha_('נוח') === alyParsha_('פרשת נח')
+    && new Set(['וירא', 'ויקרא', 'וארא', 'ראה', 'וישלח', 'שלח', 'ויצא', 'כי תצא', 'חקת', 'בחקתי', 'ויחי', 'ויגש', 'וישב'].map(alyParsha_)).size === 13, ['קורח', 'תצווה', 'שלח לך', 'בחוקותי'].map(alyParsha_));
+  check('past date: this year, last year, a full year, not a date', alyPastDate_('ב-19.12', '2026-12-26') === '2026-12-19' && alyPastDate_('19.12', '2027-01-05') === '2026-12-19' && alyPastDate_('19/12/26', '2028-01-05') === '2026-12-19'
+    && alyPastDate_('19.12.2026', '2028-01-05') === '2026-12-19' && alyPastDate_('31.2', '2026-12-26') === '' && alyPastDate_('ויגש', '2026-12-26') === null);
+
+  __resetSheets(ALY_TABS_, 'aly1');
+  Object.keys(__cache).forEach(k => delete __cache[k]);
+  tab('גבאים').push(['דוד כהן', G1, A], ['יוסי ישראלי', G3, B]);
+  at('2026-12-27T09:00:00+02:00'); reset();
+  text(G1, 'מי עלה בשבת'); check('who: nothing recorded yet', /עוד לא נרשמו עליות/.test(lastText(G1)), lastText(G1));
+  text(G1, 'מתי עלה דוד לוי'); check('when: nothing recorded yet', /לא מצאתי עלייה של "דוד לוי"\. עוד לא נרשמו/.test(lastText(G1)), lastText(G1));
+  const addSes = (id, ymd, label, minyan, status, notes) => tab('שבתות').push([id, ymd, label, minyan, status, '', '', '', notes || '', '']);
+  const addAli = (id, ymd, label, minyan, rows) => rows.forEach(([w, n, d]) => tab('עליות').push([id, ymd, label, minyan, w, n, 'x', '', d || '']));
+  addSes(1, '2025-12-27', 'פרשת ויגש', A, 'נרשם');
+  addAli(1, '2025-12-27', 'פרשת ויגש', A, [['כהן', 'נפתלי כץ'], ['לוי', 'זבולון לוי']]);
+  addSes(2, '2026-03-14', 'פרשת ויקהל־פקודי', A, 'נרשם');
+  addAli(2, '2026-03-14', 'פרשת ויקהל־פקודי', A, [['כהן', 'נפתלי כץ'], ['שלישי', 'הרב דוד לוי']]);
+  addSes(3, '2026-12-12', 'פרשת מקץ', A, 'נרשם');
+  addSes(4, '2026-12-12', 'פרשת מקץ', B, 'נרשם');
+  addAli(3, '2026-12-12', 'פרשת מקץ', A, [['כהן', 'נפתלי כץ'], ['שלישי', 'גד דן']]);
+  addAli(4, new Date('2026-12-12T00:00:00+02:00'), 'פרשת מקץ', B, [['כהן', 'אשר כהן'], ['שלישי', 'דוד לוי'], ['מפטיר', 'דוד לוי']]);
+  addSes(5, '2026-12-19', 'פרשת ויגש', A, 'נרשם', 'בר מצווה');
+  addSes(6, '2026-12-19', 'פרשת ויגש', B, 'ממתין');
+  addAli(5, '2026-12-19', 'פרשת ויגש', A, [['כהן', 'נפתלי כץ', 'אורח'], ['לוי', 'דוד'], ['שלישי', 'יששכר דן'], ['הגבהה', 'זבולון לוי'], ['גלילה', 'ראובן שמש']]);
+  addSes(7, '2026-12-26', 'פרשת ויחי', A, 'ממתין'); addSes(8, '2026-12-26', 'פרשת ויחי', B, 'ממתין');
+  const q = (from, t) => { reset(); const r = text(from, t); return r === 'handled' ? lastText(from) : r; };
+  const rowsBefore = JSON.stringify([tab('שבתות'), tab('עליות')]);
+
+  let a = q(G1, 'מי עלה בשבת ויגש?');
+  check('who: both minyanim, details, note, and what is not recorded', a.startsWith(`*העולים לתורה, שבת פרשת ויגש (19.12)*\n\n*${A}*\nכהן: נפתלי כץ (אורח)\nלוי: דוד\nשלישי: יששכר דן\nהגבהה: זבולון לוי`) && a.includes('הערה: בר מצווה') && a.includes(`*${B}*\nעוד לא נרשם`), a);
+  check('who: the same portion last year is mentioned', /יש רישום גם ל-27\.12\.25\. לצפייה: מי עלה ב-27\.12\.2025/.test(a) && !/זבולון לוי\nראובן/.test(a), a);
+  a = q(G1, 'מי עלה ב-27.12.2025'); check('who: a full date from last year', /שבת פרשת ויגש \(27\.12\.25\)/.test(a) && a.includes('לוי: זבולון לוי'), a);
+  a = q(G3, 'מי עלה במקץ'); check('who: "ב" attached, the asker\'s minyan first', a.indexOf(B) > 0 && a.indexOf(B) < a.indexOf(A) && a.includes('מפטיר: דוד לוי'), a);
+  a = q(G1, 'גבאי מי עלה ב 12/12'); check('who: by date, with the "גבאי" prefix', /פרשת מקץ \(12\.12\)/.test(a) && a.includes('גד דן'), a);
+  a = q(G1, 'מי עלה בשבת פקודי'); check('who: half of a double portion', /פרשת ויקהל־פקודי \(14\.3\)/.test(a), a);
+  a = q(G1, 'מי עלה בשבת האחרונה'); check('who: last means the last one recorded, and says what is missing', /פרשת ויגש \(19\.12\)/.test(a) && /שבת פרשת ויחי \(26\.12\) עוד לא נרשמה/.test(a), a);
+  a = q(G1, 'מי עלה בשבת ויחי'); check('who: a Shabbat that is not recorded yet', (a.match(/עוד לא נרשם/g) || []).length === 2, a);
+  a = q(G1, 'מי עלה ב-5.12'); check('who: a Shabbat with no record', /אין רישום לשבת 5\.12/.test(a), a);
+  a = q(G1, 'מי עלה ב-31.2'); check('who: a date that does not exist', /לא הצלחתי לקרוא את התאריך/.test(a), a);
+  a = q(G1, 'מי עלה ב-16.12'); check('who: a weekday offers the Shabbatot around it', /16\.12 אינו שבת/.test(a) && btnIds(G1).join() === 'g:sh:2026-12-12,g:sh:2026-12-19', last(G1));
+  reset(); itap(G1, 'g:sh:2026-12-12'); check('who: the button shows that Shabbat', /פרשת מקץ \(12\.12\)/.test(lastText(G1)) && lastText(G1).includes('אשר כהן'), lastText(G1));
+  a = q(G1, 'מי עלה בשבת נח'); check('who: a portion that was not recorded, with buttons', /לא מצאתי רישום לשבת "נח"/.test(a) && /התחיל בשבת 27\.12\.25/.test(a) && btnIds(G1).length === 3 && btnTitles(G1)[0] === 'ויגש 19.12' && btnTitles(G1).every(t => t.length <= 20), last(G1));
+
+  a = q(G1, 'מתי פעם אחרונה עלה נפתלי כץ לתורה?');
+  check('when: one person, the last Shabbat and how many', a === `*נפתלי כץ*\nעלה לאחרונה בשבת פרשת ויגש (19.12)\nכהן, ${A}\n\nעלה ב-4 שבתות. הרישום התחיל בשבת 27.12.25.`, a);
+  a = q(G1, 'מתי עלה גד דן'); check('when: the only time, and how long ago', /מקץ \(12\.12\), לפני 2 שבועות\nשלישי/.test(a) && /השבת היחידה/.test(a), a);
+  a = q(G1, 'מתי עלה דוד לוי');
+  check('when: with and without a title are both shown, the exact name first', /מתי עלו לאחרונה: דוד לוי/.test(a) && a.indexOf('• דוד לוי: פרשת מקץ (12.12), שלישי ומפטיר') > 0 && a.indexOf('• הרב דוד לוי: ') > a.indexOf('• דוד לוי: '), a);
+  check('when: a first name alone is offered as "maybe"', /אולי זה אותו אדם[^\n]*\n• דוד: פרשת ויגש/.test(a), a);
+  a = q(G1, 'מתי עלה לוי דוד'); check('when: the order of the words does not matter', /• דוד לוי: פרשת מקץ/.test(a), a);
+  a = q(G1, 'מתי עלה לוי'); check('when: a family name finds the family; lifting is not an aliyah', /• דוד לוי: /.test(a) && /• זבולון לוי: פרשת ויגש \(27\.12\.25\)/.test(a), a);
+  a = q(G1, 'מתי עלה ראובן שמש'); check('when: only rolled the scroll', /לא רשומה עלייה, רק גלילה בשבת פרשת ויגש/.test(a), a);
+  a = q(G1, 'מתי עלה יששכר דו'); check('when: a near name is offered, not assumed', /לא מצאתי עלייה של "יששכר דו"/.test(a) && /• יששכר דן: פרשת ויגש/.test(a), a);
+  a = q(G1, 'מתי הפעם האחרונה שגד דן עלה לתורה'); check('when: "ש" attached to the name', /^\*גד דן\*/.test(a), a);
+  a = q(G1, 'מתי עלה שמעון בן יעקב'); check('when: never recorded, and since when', a === 'לא מצאתי עלייה של "שמעון בן יעקב". הרישום התחיל בשבת 27.12.25.', a);
+  a = q(G1, 'מתי עלה לתורה'); check('when: no name', /על מי\?/.test(a), a);
+  check('ask: nothing was written to the sheet', JSON.stringify([tab('שבתות'), tab('עליות')]) === rowsBefore);
+
+  a = q(STRANGER, 'מי עלה בשבת ויגש'); check('ask: a stranger gets nothing from here', a === 'skip' && __sent.length === 0, a);
+  a = q(STRANGER, 'מתי עלה דוד לוי'); check('ask: a stranger cannot ask about a person', a === 'skip' && __sent.length === 0, a);
+  reset(); itap(STRANGER, 'g:sh:2026-12-19'); check('ask: a stranger with the button gets nothing', /רק לגבאים/.test(lastText(STRANGER)) && !/נפתלי/.test(lastText(STRANGER)), lastText(STRANGER));
+  // in the middle of a record the question is not taken as a name
+  itap(G1, 'g:yes:7'); a = q(G1, 'מתי עלה גד דן');
+  check('ask: in the middle of a record it is answered, and the record stays open', /^\*גד דן\*/.test(a) && /הרישום שהתחלת עדיין פתוח/.test(a) && alyState_(G1).step === 'names' && !alyState_(G1).aliyot, [a, alyState_(G1)]);
+  text(G1, 'נפתלי כץ\nזבולון לוי'); q(G1, 'מי עלה בשבת מקץ'); itap(G1, 'g:save');
+  check('ask: then the record is saved as usual', tab('עליות').filter(r => r[0] === 7).map(r => r[5]).join() === 'נפתלי כץ,זבולון לוי', tab('עליות'));
+  a = q(G1, 'מתי עלה זבולון לוי'); check('ask: a new record is seen at once', /פרשת ויחי \(26\.12\)/.test(a), a);
+  itap(G1, 'g:fix:7'); a = q(G3, 'מי עלה בשבת ויחי'); check('who: a record that is open for a fix still shows', /פתוח עכשיו לתיקון/.test(a) && a.includes('לוי: זבולון לוי'), a);
+  text(G1, 'ביטול');
+  a = q(G1, 'גבאי'); check('status: tells the gabbai what can be asked', /מי עלה בשבת ויגש/.test(a) && /מתי עלה דוד לוי/.test(a), a);
+  addSes(9, '2026-11-07', 'פרשת חיי שרה', A, 'נרשם'); addSes(10, '2026-11-07', 'פרשת חיי שרה', B, 'נרשם');
+  [[9, A], [10, B]].forEach(([id, m]) => addAli(id, '2026-11-07', 'פרשת חיי שרה', m, Array.from({ length: 14 }, (_, i) => ['הוספה ' + i, 'שם ארוך '.repeat(7) + i, 'פרט '.repeat(18)])));
+  q(G1, 'מי עלה בשבת חיי שרה'); check('who: a very long Shabbat goes out as a message per minyan', __sent.length === 2 && __sent.every(m => m.text.body.length <= 4096), __sent.length);
+
   props.setProperty('ALIYOT_SHEET_ID', '');
   window.alyNow_ = () => new Date();
   return results;

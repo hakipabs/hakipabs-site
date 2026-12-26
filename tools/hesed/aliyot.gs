@@ -14,6 +14,7 @@
  *   ותבנית aliyot_record לכל גבאי של המניין, עם הכפתורים "כן, הייתי הגבאי" / "לא הייתי"
  *   הראשון שעונה כן כותב את העולים בהודעה אחת (שם בכל שורה), בודק את הסיכום ולוחץ "שמור". תיקון של שורה אחת: כותבים רק אותה
  *   כל עלייה היא שורה בלשונית "עליות". גבאי יכול לכתוב "גבאי" כדי לראות מה המצב, ו"גבאי תיקון" כדי לתקן
+ *   גבאי יכול גם לשאול: "מי עלה בשבת ויגש", "מתי עלה דוד לוי"
  */
 
 const ALIYOT = {
@@ -229,12 +230,14 @@ function alyMessage_(m) {
     reply_(from, 'כאן אני קורא רק הודעות טקסט. אפשר להמשיך, או לכתוב "ביטול".');
     return true;
   }
-  const t = norm_(text);
-  if (ALY_RE_.test(t)) {
+  const t = norm_(text), cmd = ALY_RE_.test(t);
+  const rest = cmd ? text.replace(/^\S+\s*/, '') : text;   // "גבאי מתי עלה דוד לוי" ו"מתי עלה דוד לוי" הם אותה שאלה
+  const ask = alyAsk_(rest);
+  if (cmd || ask) {
     const me = alyMine_(from);
     if (!me.length) return false;                       // מי שאינו גבאי: בוט המידע עונה כרגיל
-    const rest = t.replace(/^\S+\s*/, '');
-    if (ALY_FIX_RE_.test(rest)) alyFixLatest_(from, me);
+    if (ask) alyAnswer_(from, me, ask, st);             // גם באמצע רישום: השאלה לא נרשמת כשם, והרישום נשאר פתוח
+    else if (ALY_FIX_RE_.test(norm_(rest))) alyFixLatest_(from, me);
     else alyStatus_(from, me);
     return true;
   }
@@ -321,6 +324,7 @@ function alyAction_(from, action) {
     case 'savefix': return alySave_(from, me, true);
     case 'redo': return alyRedo_(from);
     case 'abort': return alyAbort_(from);
+    case 'sh': return alyShabbat_(from, me, id, '');
   }
   return alyStatus_(from, me);
 }
@@ -693,6 +697,7 @@ function alyLatest_(me) {
 function alyStatus_(from, me) {
   const l = alyLatest_(me);
   const help = '\n\nגבאי: המצב של השבת האחרונה\nגבאי תיקון: לתקן רישום שנשמר' +
+    '\nמי עלה בשבת ויגש: העולים של שבת מסוימת (אפשר גם תאריך)\nמתי עלה דוד לוי: העלייה האחרונה שלו' +
     (typeof reqMessage_ === 'function' ? '\nבקשות: בקשות לעלייה לשבתות הקרובות' : '');
   if (!l.all.length) return reply_(from, 'עוד אין שבת פתוחה לרישום. במוצאי שבת תגיע אליך הודעה.' + help);
   const line = s => `• ${s.minyan}: ${s.status}${s.gabbai ? ` (${s.gabbai})` : ''}`;
@@ -707,6 +712,187 @@ function alyFixLatest_(from, me) {
   if (!saved.length) return reply_(from, 'אין רישום שמור לשבת האחרונה במניין שלך. כתבו "גבאי" כדי לראות מה פתוח.');
   if (saved.length === 1) return alyClaim_(from, me, saved[0].id, true);
   return buttons_(from, 'איזה רישום לתקן?', saved.slice(0, 3).map(s => [ALY_ACT_ + 'fix:' + s.id, clean_(s.minyan, 20)]));
+}
+
+// ---------- שאלות של גבאי: מי עלה בשבת מסוימת, ומתי עלה פלוני לאחרונה ----------
+
+const ALY_WHO_RE_ = /^ו?מי (?:היו )?(?:עלה|עלו|העולים|קיבל עליי?ה|קיבלו עליי?ה)(?= |$)/;
+const ALY_WHEN_RE_ = /^ו?מתי (?:.* )?ש?עלה(?= |$)|^ו?מתי (?=.*(?:אחרונה|קיבל))(?:.* )?ה?עליי?ה(?= |$)/;
+// מילים שאינן חלק מהשם או משם השבת
+const ALY_WHO_SKIP_ = /^(?:לתורה|של|שבת|[בהל]שבת|[בל]?פרשת|[בה]?פרשה|בתאריך|ב|ב?יום|ה?אחרונה|לאחרונה|שעברה|ה?קודמת|כהן|לוי|שלישי|רביעי|חמישי|שישי|שביעי|מפטיר)$/;
+const ALY_WHEN_SKIP_ = /^(?:ו?מתי|ב?פעם|ה?פעם|היה|היית?ה|ש?עלה|ה?עליי?ה|ש?קיבל|לתורה|של|הכי|ה?אחרונה|לאחרונה|כבר)$/;
+const ALY_TITLES_ = /^(?:הרב|רב|ר|הרבנית|רבנית|דר|פרופ|מר|גב)$/;     // אחרי alyKey_
+
+/** מה הגבאי שואל: { who: שבת } או { when: שם }. null = זו לא שאלה על עליות. */
+function alyAsk_(text) {
+  if (/[\r\n]/.test(text)) return null;
+  const s = clean_(String(text).replace(/[\u0591-\u05BD\u05BF-\u05C7]/g, '').replace(/[?!,:;]+/g, ' ').replace(/\.+(?=\s|$)/g, ' '), 120);
+  const drop = (str, skip) => str.split(' ').filter(w => w && !skip.test(w)).join(' ');
+  const who = s.match(ALY_WHO_RE_);
+  if (who) return { who: drop(s.slice(who[0].length).replace(/ ב?מניין \S+/, ''), ALY_WHO_SKIP_) };
+  if (ALY_WHEN_RE_.test(s)) {
+    const name = drop(s, ALY_WHEN_SKIP_);
+    return /^ה?שחר$/.test(name) ? null : { when: name };   // "מתי עלה השחר": בוט המידע
+  }
+  return null;
+}
+
+function alyAnswer_(from, me, ask, st) {
+  const tail = st ? '\n\nהרישום שהתחלת עדיין פתוח, אפשר להמשיך.' : '';
+  return ask.when !== undefined ? alyWhen_(from, ask.when, tail) : alyWho_(from, me, ask.who, tail);
+}
+
+/** "פרשת ויגש (19.12)". שנה מופיעה רק כשהיא לא השנה הנוכחית. */
+function alyDay_(ymd) { return alyShort_(ymd) + (ymd.slice(0, 4) === alyParts_(alyNow_()).ymd.slice(0, 4) ? '' : '.' + ymd.slice(2, 4)); }
+function alyTitle_(label, ymd) { return !label || label === alyShort_(ymd) ? alyDay_(ymd) : `${label} (${alyDay_(ymd)})`; }
+
+// --- מי עלה בשבת מסוימת ---
+
+/**
+ * שם פרשה להשוואה: בלי ו' ו-י' באמצע מילה, כדי ש"קורח" ו"קרח", "תצווה" ו"תצוה" יהיו אותו דבר.
+ * לא משווים לפי מרחק אותיות: "וירא" ו"ויקרא" רחוקות אות אחת.
+ */
+function alyParsha_(label) {
+  return alyKey_(String(label).replace(/\u05BE/g, ' ')).split(' ').filter(w => w && w !== 'פרשת' && w !== 'שבת')
+    .map(w => (w.length < 3 ? w : w[0] + w.slice(1, -1).replace(/[וי]/g, '') + w.slice(-1))).join(' ');
+}
+
+/** "19.12", "19/12/26": yyyy-MM-dd. null = אין תאריך בטקסט, '' = תאריך שלא קיים. בלי שנה: הפעם האחרונה שהתאריך הזה היה. */
+function alyPastDate_(text, today) {
+  const m = String(text).match(/(\d{1,2})\s*[./\-]\s*(\d{1,2})(?:\s*[./\-]\s*(\d{4}|\d{2}))?(?!\d)/);
+  if (!m) return null;
+  const pad = n => String(n).padStart(2, '0');
+  const mk = y => `${y}-${pad(m[2])}-${pad(m[1])}`;
+  const real = s => { const d = new Date(s + 'T00:00:00Z'); return !isNaN(d) && d.toISOString().slice(0, 10) === s; };
+  if (m[3]) { const y = Number(m[3]) + (m[3].length === 2 ? 2000 : 0); return real(mk(y)) ? mk(y) : ''; }
+  const y = Number(today.slice(0, 4));
+  return [y, y - 1].map(mk).find(s => real(s) && s <= today) || '';
+}
+
+function alyWho_(from, me, what, tail) {
+  const today = alyParts_(alyNow_()).ymd;
+  const all = alySessions_().sort((a, b) => b.ymd.localeCompare(a.ymd));
+  const saved = all.filter(s => alyHasRecord_(s)).map(s => s.ymd).filter((d, i, a) => a.indexOf(d) === i);
+  if (!saved.length) return reply_(from, 'עוד לא נרשמו עליות.' + tail);
+  if (!what) {                                          // "מי עלה בשבת": האחרונה שנרשמה
+    const last = all[0].ymd;
+    return alyShabbat_(from, me, saved[0], (saved[0] === last ? '' : `\n\nשבת ${alyTitle_(all[0].label, last)} עוד לא נרשמה.`) + tail);
+  }
+  const pick = days => days.slice(0, 3).map(d => {
+    const s = all.find(x => x.ymd === d);
+    return [ALY_ACT_ + 'sh:' + d, clean_(`${s ? s.label.replace(/^פרשת /, '') : 'שבת'} ${alyShort_(d)}`, 20)];
+  });
+  const d = alyPastDate_(what, today);
+  if (d === '') return reply_(from, 'לא הצלחתי לקרוא את התאריך. כתבו יום וחודש, למשל: מי עלה ב-19.12' + tail);
+  if (d) {
+    if (alyDow_(d) === 6) return alyShabbat_(from, me, d, tail);
+    const before = alyAddDays_(d, -((alyDow_(d) + 1) % 7));
+    return buttons_(from, `${alyDay_(d)} אינו שבת. איזו שבת להציג?` + tail,
+      [before, alyAddDays_(before, 7)].filter(x => x <= today).map(x => [ALY_ACT_ + 'sh:' + x, 'שבת ' + alyShort_(x)]));
+  }
+  // לפי שם הפרשה: קודם שם זהה, ואחר כך חלק מהשם ("ויקהל" בשבת ויקהל-פקודי). "בויגש" = ב + ויגש
+  const find = q => {
+    if (!q) return [];
+    const same = all.filter(s => alyParsha_(s.label) === q);
+    return same.length ? same : all.filter(s => ` ${alyParsha_(s.label)} `.includes(` ${q} `));
+  };
+  let hits = find(alyParsha_(what));
+  if (!hits.length && /^ב/.test(what)) hits = find(alyParsha_(what.replace(/^ב[\s\-]*/, '')));
+  if (!hits.length) {
+    return buttons_(from, `לא מצאתי רישום לשבת "${clean_(what, 40)}". הרישום התחיל בשבת ${alyDay_(saved[saved.length - 1])}.\n` +
+      'אפשר לכתוב פרשה או תאריך, למשל: מי עלה ב-19.12' + tail + '\n\nהשבתות האחרונות שנרשמו:', pick(saved));
+  }
+  const days = hits.map(s => s.ymd).filter((x, i, a) => a.indexOf(x) === i);
+  const more = days.slice(1, 4);                        // אותה פרשה משנים קודמות
+  return alyShabbat_(from, me, days[0], (more.length ? `\n\nיש רישום גם ל-${more.map(alyDay_).join(', ')}. לצפייה: מי עלה ב-${alyShort_(more[0])}.${more[0].slice(0, 4)}` : '') + tail);
+}
+
+/** יש מה להציג: רישום שמור, או רישום שמור שפתוח עכשיו לתיקון. */
+function alyHasRecord_(s) { return s.status === ALY_ST_.saved || (s.status === ALY_ST_.busy && alyAliyot_(s.id).length > 0); }
+
+/** כל העולים של שבת אחת, בכל המניינים. המניין של הגבאי ששאל ראשון. */
+function alyShabbat_(from, me, ymd, tail) {
+  const mine = me.map(g => g.minyan), rank = s => (mine.indexOf(s.minyan) >= 0 ? 0 : 1);
+  const list = alySessions_().filter(s => s.ymd === ymd).sort((a, b) => rank(a) - rank(b));
+  if (!list.length) return reply_(from, `אין רישום לשבת ${/^\d{4}-\d{2}-\d{2}$/.test(ymd) ? alyDay_(ymd) : 'הזו'}.` + tail);
+  const parts = list.map(s => {
+    const rows = alyHasRecord_(s) ? alyAliyot_(s.id) : [];
+    if (!rows.length) return `*${s.minyan}*\nעוד לא נרשם`;
+    return `*${s.minyan}*` + (s.status === ALY_ST_.busy ? ' (פתוח עכשיו לתיקון)' : '') + '\n' +
+      rows.map(r => `${r[4]}: ${r[5]}` + (r[8] ? ` (${r[8]})` : '')).join('\n') + (s.notes ? `\nהערה: ${s.notes}` : '');
+  });
+  parts[0] = `*העולים לתורה, שבת ${alyTitle_(list[0].label, ymd)}*\n\n` + parts[0];
+  parts[parts.length - 1] += tail;
+  // הודעת טקסט מוגבלת ל-4096 תווים. שבת ארוכה במיוחד יוצאת בהודעה לכל מניין
+  if (parts.join('\n\n').length <= 3500) return reply_(from, parts.join('\n\n'));
+  let r;
+  parts.forEach(x => { r = reply_(from, x.slice(0, 4000)); });
+  return r;
+}
+
+// --- מתי עלה פלוני לאחרונה ---
+
+/** כל השמות שנרשמו: { name, key, words, turns: [{ ymd, label, minyan, what: [עליות], extra }] }, החדש קודם. הגבהה וגלילה אינן עלייה. */
+function alyPeople_() {
+  const by = {};
+  alyRows_('ali').forEach(r => {
+    const name = clean_(r[5], ALIYOT.maxName), key = alyKey_(name), ymd = alyYmd_(r[1]);
+    if (!key || !ymd) return;
+    const p = by[key] || (by[key] = { name, key, words: alyWords_(key), turns: [] });
+    const extra = ALIYOT.extras.indexOf(String(r[4])) >= 0;
+    const same = p.turns.find(x => x.ymd === ymd && x.minyan === String(r[3]) && x.extra === extra);
+    if (same) same.what.push(String(r[4]));
+    else p.turns.push({ ymd, label: String(r[2] || ''), minyan: String(r[3] || ''), what: [String(r[4])], extra });
+  });
+  const list = Object.keys(by).map(k => by[k]);
+  list.forEach(p => {
+    p.turns.sort((a, b) => b.ymd.localeCompare(a.ymd));
+    p.last = p.turns.find(x => !x.extra) || null;
+  });
+  return list.sort((a, b) => (b.last ? b.last.ymd : '').localeCompare(a.last ? a.last.ymd : ''));
+}
+function alyWords_(key) { return key.split(' ').filter(w => w && !ALY_TITLES_.test(w)); }
+
+/**
+ * מי מתאים לשם שנשאל. hits: כל מילות השאלה נמצאות בשם ("לוי" מוצא את כל משפחת לוי; הסדר והתואר לא משנים).
+ * maybe: שם שנרשם חלקית ("דוד" כששאלו על דוד לוי), או שונה באות או שתיים. הגבאי מחליט אם זה אותו אדם.
+ */
+function alyFind_(name, people) {
+  const key = alyKey_(name), words = alyWords_(key);
+  if (!words.length) return { hits: [], maybe: [] };
+  const inside = (a, b) => a.length > 0 && a.every(w => b.indexOf(w) >= 0);
+  const hits = people.filter(p => inside(words, p.words));
+  hits.sort((a, b) => (b.key === key) - (a.key === key));   // השם המדויק ראשון; השאר לפי תאריך
+  const flat = words.join(' '), max = flat.length >= ALIYOT.longName ? 2 : 1;
+  const near = p => (words.length > 1 ? alyDist_(flat, p.words.join(' '), max) <= max
+    : !hits.length && flat.length >= 4 && p.words.some(w => w.length >= 3 && alyDist_(flat, w, 1) <= 1));
+  return { hits, maybe: people.filter(p => hits.indexOf(p) < 0 && (inside(p.words, words) || near(p))) };
+}
+
+function alyWhen_(from, asked, tail) {
+  if (!alyWords_(alyKey_(asked)).length) return reply_(from, 'על מי? כתבו את השם, למשל: מתי עלה דוד לוי' + tail);
+  const people = alyPeople_();
+  let name = asked, f = alyFind_(asked, people);
+  if (!f.hits.length && /^[של]\S/.test(asked)) {        // "הפעם האחרונה שדוד לוי עלה", "עלייה אחרונה לדוד לוי"
+    const g = alyFind_(asked.slice(1), people);
+    if (g.hits.length) { f = g; name = asked.slice(1); }
+  }
+  name = clean_(name, ALIYOT.maxName);
+  const first = people.reduce((mn, p) => p.turns.reduce((m, x) => (!m || x.ymd < m ? x.ymd : m), mn), '');
+  const since = first ? `הרישום התחיל בשבת ${alyDay_(first)}.` : 'עוד לא נרשמו עליות.';
+  const line = p => {
+    const x = p.last || p.turns[0];
+    return `• ${p.name}: ${alyTitle_(x.label, x.ymd)}, ${x.what.join(' ו')}, ${x.minyan}` + (p.last ? '' : ' (בלי עלייה)');
+  };
+  const cut = (list, n) => list.slice(0, n).map(line).join('\n') + (list.length > n ? `\nועוד ${list.length - n}. שם מלא יותר יצמצם את הרשימה.` : '');
+  const maybe = f.maybe.length ? '\n\nאולי זה אותו אדם, בכתיב אחר או בשם חלקי:\n' + cut(f.maybe, 4) : '';
+  if (!f.hits.length) return reply_(from, `לא מצאתי עלייה של "${name}". ${since}` + maybe + tail);
+  if (f.hits.length > 1) return reply_(from, `*מתי עלו לאחרונה: ${name}*\n${cut(f.hits, 10)}` + maybe + `\n\n${since}` + tail);
+  const p = f.hits[0], n = p.turns.filter(x => !x.extra).length;
+  if (!p.last) return reply_(from, `*${p.name}*\nלא רשומה עלייה, רק ${p.turns[0].what.join(' ו')} בשבת ${alyTitle_(p.turns[0].label, p.turns[0].ymd)}, ${p.turns[0].minyan}.\n${since}` + maybe + tail);
+  const weeks = Math.round(alyDaysBetween_(p.last.ymd, alyParts_(alyNow_()).ymd) / 7);
+  return reply_(from, `*${p.name}*\nעלה לאחרונה בשבת ${alyTitle_(p.last.label, p.last.ymd)}` + (weeks >= 2 ? `, לפני ${weeks} שבועות` : '') +
+    `\n${p.last.what.join(' ו')}, ${p.last.minyan}\n\n` + (n === 1 ? 'זו השבת היחידה שנרשמה לו עלייה. ' : `עלה ב-${n} שבתות. `) + since + maybe + tail);
 }
 
 // ---------- גיליון ----------
