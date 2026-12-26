@@ -720,7 +720,7 @@ const ALY_WHO_RE_ = /^ו?מי (?:היו )?(?:עלה|עלו|העולים|קיבל
 const ALY_WHEN_RE_ = /^ו?מתי (?:.* )?ש?עלה(?= |$)|^ו?מתי (?=.*(?:אחרונה|קיבל))(?:.* )?ה?עליי?ה(?= |$)/;
 // מילים שאינן חלק מהשם או משם השבת
 const ALY_WHO_SKIP_ = /^(?:לתורה|של|שבת|[בהל]שבת|[בל]?פרשת|[בה]?פרשה|בתאריך|ב|ב?יום|ה?אחרונה|לאחרונה|שעברה|ה?קודמת|כהן|לוי|שלישי|רביעי|חמישי|שישי|שביעי|מפטיר)$/;
-const ALY_WHEN_SKIP_ = /^(?:ו?מתי|ב?פעם|ה?פעם|היה|היית?ה|ש?עלה|ה?עליי?ה|ש?קיבל|לתורה|של|הכי|ה?אחרונה|לאחרונה|כבר)$/;
+const ALY_WHEN_SKIP_ = /^(?:ו?מתי|ב?פעם|ה?פעם|היה|היי?תה|ש?עלה|ה?עליי?ה|ש?קיבל|לתורה|של|הכי|ה?אחרונה|לאחרונה|כבר)$/;
 const ALY_TITLES_ = /^(?:הרב|רב|ר|הרבנית|רבנית|דר|פרופ|מר|גב)$/;     // אחרי alyKey_
 
 /** מה הגבאי שואל: { who: שבת } או { when: שם }. null = זו לא שאלה על עליות. */
@@ -772,7 +772,8 @@ function alyPastDate_(text, today) {
 function alyWho_(from, me, what, tail) {
   const today = alyParts_(alyNow_()).ymd;
   const all = alySessions_().sort((a, b) => b.ymd.localeCompare(a.ymd));
-  const saved = all.filter(s => alyHasRecord_(s)).map(s => s.ymd).filter((d, i, a) => a.indexOf(d) === i);
+  const ids = alyRows_('ali').map(r => String(r[0]));
+  const saved = all.filter(s => ids.indexOf(s.id) >= 0).map(s => s.ymd).filter((d, i, a) => a.indexOf(d) === i);
   if (!saved.length) return reply_(from, 'עוד לא נרשמו עליות.' + tail);
   if (!what) {                                          // "מי עלה בשבת": האחרונה שנרשמה
     const last = all[0].ymd;
@@ -807,17 +808,18 @@ function alyWho_(from, me, what, tail) {
   return alyShabbat_(from, me, days[0], (more.length ? `\n\nיש רישום גם ל-${more.map(alyDay_).join(', ')}. לצפייה: מי עלה ב-${alyShort_(more[0])}.${more[0].slice(0, 4)}` : '') + tail);
 }
 
-/** יש מה להציג: רישום שמור, או רישום שמור שפתוח עכשיו לתיקון. */
-function alyHasRecord_(s) { return s.status === ALY_ST_.saved || (s.status === ALY_ST_.busy && alyAliyot_(s.id).length > 0); }
-
-/** כל העולים של שבת אחת, בכל המניינים. המניין של הגבאי ששאל ראשון. */
+/**
+ * כל העולים של שבת אחת, בכל המניינים. המניין של הגבאי ששאל ראשון.
+ * מה שקובע הוא השורות בלשונית "עליות", לא הסטטוס: אפשר למחוק שורות ביד, ואז השבת עדיין מסומנת "נרשם".
+ */
 function alyShabbat_(from, me, ymd, tail) {
   const mine = me.map(g => g.minyan), rank = s => (mine.indexOf(s.minyan) >= 0 ? 0 : 1);
   const list = alySessions_().filter(s => s.ymd === ymd).sort((a, b) => rank(a) - rank(b));
   if (!list.length) return reply_(from, `אין רישום לשבת ${/^\d{4}-\d{2}-\d{2}$/.test(ymd) ? alyDay_(ymd) : 'הזו'}.` + tail);
   const parts = list.map(s => {
-    const rows = alyHasRecord_(s) ? alyAliyot_(s.id) : [];
-    if (!rows.length) return `*${s.minyan}*\nעוד לא נרשם`;
+    const rows = alyAliyot_(s.id);
+    if (!rows.length) return `*${s.minyan}*\n` + (s.status !== ALY_ST_.saved ? 'עוד לא נרשם'
+      : 'השבת מסומנת כרשומה, אבל אין לה שמות בלשונית "עליות". אפשר להוסיף אותם ישירות בגיליון.' + (s.notes ? `\nהערה: ${s.notes}` : ''));
     return `*${s.minyan}*` + (s.status === ALY_ST_.busy ? ' (פתוח עכשיו לתיקון)' : '') + '\n' +
       rows.map(r => `${r[4]}: ${r[5]}` + (r[8] ? ` (${r[8]})` : '')).join('\n') + (s.notes ? `\nהערה: ${s.notes}` : '');
   });

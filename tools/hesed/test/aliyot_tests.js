@@ -370,7 +370,7 @@ window.runAliyotTests = function () {
   const forms = (name, list, want) => { const [ok, bad] = asks(list, want); check(name, ok, bad); };
   forms('ask: who, by portion', ['מי עלה בשבת ויגש', 'מי עלה לתורה בשבת פרשת ויגש?', 'מי עלה בפרשת ויגש', 'מי עלו בשבת ויגש', 'מי היו העולים של שבת ויגש', 'מי עלה שלישי בשבת ויגש?', "מי עלה במניין א' בשבת ויגש"], { who: 'ויגש' });
   forms('ask: who, last Shabbat', ['מי עלה', 'מי עלה השבת?', 'מי עלה לתורה בשבת האחרונה', 'מי עלה בשבת שעברה', 'מי עלה לאחרונה'], { who: '' });
-  forms('ask: when, as people write it', ['מתי עלה דוד לוי', 'מתי עלה דוד לוי לתורה לאחרונה?', 'מתי פעם אחרונה עלה דוד לוי לתורה', 'מתי דוד לוי עלה', 'מתי בפעם האחרונה עלה דוד לוי?', 'מתי דוד לוי קיבל עלייה', 'מתי הייתה העליה האחרונה של דוד לוי'], { when: 'דוד לוי' });
+  forms('ask: when, as people write it', ['מתי עלה דוד לוי', 'מתי עלה דוד לוי לתורה לאחרונה?', 'מתי פעם אחרונה עלה דוד לוי לתורה', 'מתי דוד לוי עלה', 'מתי בפעם האחרונה עלה דוד לוי?', 'מתי דוד לוי קיבל עלייה', 'מתי הייתה העליה האחרונה של דוד לוי', 'מתי היתה עלייה אחרונה של דוד לוי'], { when: 'דוד לוי' });
   forms('ask: other questions stay with the info bot', ['מתי מנחה', 'מתי עלות השחר', 'מתי עלה השחר', 'מי הרב', 'מי הגבאי', 'מתי השיעור על עלייה לרגל', 'מי עלהו', 'דוד לוי', 'כהן: מי עלה', 'מי עלה\nדוד לוי', ''], null);
   check('portion: other spellings are the same, near portions are not', alyParsha_('קורח') === alyParsha_('פרשת קרח') && alyParsha_('תצווה') === alyParsha_('פרשת תצוה') && alyParsha_('שלח לך') === alyParsha_('פרשת שלח־לך')
     && alyParsha_('בחוקותי') === alyParsha_('פרשת בחקתי') && alyParsha_('נוח') === alyParsha_('פרשת נח')
@@ -443,6 +443,9 @@ window.runAliyotTests = function () {
   itap(G1, 'g:fix:7'); a = q(G3, 'מי עלה בשבת ויחי'); check('who: a record that is open for a fix still shows', /פתוח עכשיו לתיקון/.test(a) && a.includes('לוי: זבולון לוי'), a);
   text(G1, 'ביטול');
   a = q(G1, 'גבאי'); check('status: tells the gabbai what can be asked', /מי עלה בשבת ויגש/.test(a) && /מתי עלה דוד לוי/.test(a), a);
+  addSes(11, '2027-01-02', 'פרשת שמות', A, 'נרשם', 'קידוש');
+  a = q(G1, 'מי עלה בשבת שמות'); check('who: marked as recorded but the rows were deleted by hand: says so, and shows the note', /מסומנת כרשומה, אבל אין לה שמות/.test(a) && a.includes('הערה: קידוש') && !/עוד לא נרשם/.test(a), a);
+  a = q(G1, 'מי עלה בשבת האחרונה'); check('who: "last" skips a Shabbat with no names', /פרשת ויחי \(26\.12\)/.test(a) && /שבת פרשת שמות[^\n]*עוד לא נרשמה/.test(a), a);
   addSes(9, '2026-11-07', 'פרשת חיי שרה', A, 'נרשם'); addSes(10, '2026-11-07', 'פרשת חיי שרה', B, 'נרשם');
   [[9, A], [10, B]].forEach(([id, m]) => addAli(id, '2026-11-07', 'פרשת חיי שרה', m, Array.from({ length: 14 }, (_, i) => ['הוספה ' + i, 'שם ארוך '.repeat(7) + i, 'פרט '.repeat(18)])));
   q(G1, 'מי עלה בשבת חיי שרה'); check('who: a very long Shabbat goes out as a message per minyan', __sent.length === 2 && __sent.every(m => m.text.body.length <= 4096), __sent.length);

@@ -131,6 +131,9 @@ const HESED_TEXT_ = /^(חסד|הסר|הסרה)( |$)/;   // אחרי norm(): "ח�
 // בקשת עלייה לקראת שמחה או יארצייט (requests.gs): הודעה קצרה עם המילה "עלייה", או שמתחילה ב"יארצייט" / "אזכרה"
 const REQUEST_TEXT_ = /(^| )[ובהלמשכ]{0,2}(עליה|עלייה)( |$)|^(יארצייט|יורצייט|יארציט|אזכרה)( |$)/;
 const requestText_ = q => !!q && q.split(' ').length <= 8 && REQUEST_TEXT_.test(q);
+// שאלה של גבאי על העליות: "מי עלה בשבת ויגש", "מתי עלה דוד לוי" (aliyot.gs). עוברת ישר לשם, בלי לחכות קודם לרשימת הגבאים:
+// כש-Apps Script מתעורר לאט הרשימה לא מגיעה בזמן, ובוט המידע היה עונה על המילה "שבת". מי שאינו גבאי מקבל שם "skip"
+const ALIYOT_ASK_ = /^(גבאי |גבאימ |עליות )?ו?(מי (היו )?(עלה|עלו|העולימ|קיבלו? עליי?ה)|מתי (.* )?ש?עלה|מתי (?=.*(אחרונה|קיבל))(.* )?ה?עליי?ה)( |$)/;   // אחרי norm()
 const REQUEST_FLOW_MS = 30 * 60 * 1000;       // כמו stateTtl ב-requests.gs
 const inRequest_ = new Map();                 // מי שבאמצע בקשת עלייה: חתימת המספר -> עד מתי. ההודעות הרגילות שלו עוברות למודול
 // שניות: כמה זמן זוכרים מי הרכזים, הגבאים ומי שבאמצע בקשת עלייה (רכז חדש בגיליון מזוהה תוך חצי דקה).
@@ -141,9 +144,9 @@ let hesedRoles_ = { at: 0, set: null, requests: false };
 
 /** true = החסד טיפל בהודעה (או שהיא שלו ונכשלה, והשולח קיבל הודעת תקלה). false = בוט המידע עונה כרגיל. */
 async function hesedTook_(env, v, m) {
-  const tap = tapId_(m), aliyot = tap.startsWith('g:');   // "g:" = רישום העליות של הגבאים, באותו Apps Script
-  const q = m.type === 'text' ? norm((m.text || {}).body) : '';
-  const request = tap.startsWith('r:') || requestText_(q);   // "r:" = בקשות לעליות, באותו Apps Script
+  const tap = tapId_(m), q = m.type === 'text' ? norm((m.text || {}).body) : '';
+  const aliyot = tap.startsWith('g:') || ALIYOT_ASK_.test(q);   // "g:" = רישום העליות של הגבאים, באותו Apps Script
+  const request = !aliyot && (tap.startsWith('r:') || requestText_(q));   // "r:" = בקשות לעליות, באותו Apps Script
   const direct = aliyot || request || tap.startsWith('h:') || HESED_TEXT_.test(q);
   if (!m.from) { if (!direct) return false; await send_(env, m.from_user_id, { kind: 'plain', text: NO_PHONE_ }); return true; }
   const sig = direct && !request ? '' : await hmacHex_(env.HESED_KEY || '', String(m.from));

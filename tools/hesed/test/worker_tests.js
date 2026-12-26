@@ -191,6 +191,23 @@ window.runWorkerTests = async function (workerSource) {
   w = await load(); reset();
   await deliver(w, withHesed, [text(G, 'גבאי')]);
   check('gabbai: "גבאי" reaches the module, the info bot stays quiet', workerSent.length === 0 && __sent.some(s => s.to === G && /רישום העליות/.test(hesedText(s))), [__sent, workerSent]);
+  // a cold Apps Script: the list of gabbaim does not arrive in time. A question about aliyot must not get the Shabbat times
+  const ASKS = ['מי עלה בשבת האחרונה', 'מי עלה בשבת ויגש?', 'מתי עלה דוד לוי', 'מתי פעם אחרונה עלה דוד לוי לתורה?', 'גבאי מי עלה השבת', 'מתי היתה עלייה אחרונה של דוד לוי'];
+  rolesDown = true;
+  for (const t of ASKS) {
+    w = await load(); reset();
+    await deliver(w, withHesed, [text(G, t)]);
+    check('gabbai question, no list of gabbaim yet: ' + t, workerSent.length === 0 && __sent.length === 1 && __sent[0].to === G && /עוד לא נרשמו עליות|לא מצאתי עלייה/.test(hesedText(__sent[0])), [__sent, workerSent]);
+  }
+  rolesDown = false; reset();
+  await deliver(w, withHesed, [text(STRANGER, 'מי עלה בשבת האחרונה')]);
+  check('the same question from a member: nothing from the module, the info bot answers', __sent.length === 0 && workerSent.length === 1 && workerSent[0].to === STRANGER, [__sent, workerSent]);
+  hesedDown = true; reset();
+  await deliver(w, withHesed, [text(G, 'מתי עלה דוד לוי')]);
+  check('module down, a question: the gabbai is told to try again', workerSent.length === 1 && /תקלה זמנית ברישום העליות/.test(workerText(workerSent[0])), workerSent);
+  hesedDown = false; w = await load(); reset();
+  await deliver(w, withHesed, [text(G, 'מתי מנחה בשבת')]);
+  check('an ordinary question from a gabbai is still for the info bot', __sent.length === 0 && workerSent.length === 1, [__sent, workerSent]);
   reset();
   await deliver(w, withHesed, [tplTap(G, 'g:yes:1')]);
   check('gabbai: the template button reaches the module', workerSent.length === 0 && __sent.some(s => s.to === G && /מי עלה לתורה/.test(hesedText(s))), [__sent, workerSent]);
