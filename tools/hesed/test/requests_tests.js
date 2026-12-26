@@ -243,7 +243,7 @@ window.runRequestsTests = function () {
   __hebcalDown = false; forget();
   check('Thursday 20:00: sent', reqTick_(at('2026-12-24T20:00:00+02:00')) === 'done');
   const t1 = last(G1), t3 = last(G3);
-  check('the gabbai gets the template', t1.type === 'template' && t1.template.name === 'aliyot_requests' && t1.template.language.code === 'he', t1);
+  check('the gabbai gets the template', t1.type === 'template' && t1.template.name === 'aliyot_requests_update' && t1.template.language.code === 'he', t1);
   check('template params: first name, Shabbat, minyan, how many', t1.template && JSON.stringify(tplParams(t1)) === JSON.stringify(['דוד', 'פרשת ויחי (26.12)', A, '2 בקשות']), t1.template);
   check('the button opens that Shabbat', t1.template && t1.template.components[1].parameters[0].payload === 'r:show:2026-12-26', t1.template);
   check('the other minyan hears only of the request with no minyan', t3.template && JSON.stringify(tplParams(t3)) === JSON.stringify(['יוסי', 'פרשת ויחי (26.12)', B, 'בקשה אחת']), t3);
