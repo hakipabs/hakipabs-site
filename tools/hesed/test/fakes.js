@@ -6,10 +6,12 @@
     const sh = {
       _data: data, name,
       appendRow(r) { data.push(r.slice()); },
+      setFrozenRows() {},
       deleteRow(r) { data.splice(r - 1, 1); },
       getDataRange() { return { getValues: () => data.map(r => r.slice()) }; },
       getRange(row, col, nr = 1, nc = 1) {
         return {
+          setNumberFormat() {},   // getRange('C:C').setNumberFormat('@')
           getValue: () => (data[row - 1] || [])[col - 1],
           setValue: v => { while (data.length < row) data.push([]); data[row - 1][col - 1] = v; },
           setValues: vals => { for (let i = 0; i < nr; i++) { while (data.length < row + i) data.push([]); for (let j = 0; j < nc; j++) data[row - 1 + i][col - 1 + j] = vals[i][j]; } },
@@ -29,7 +31,8 @@
   };
   window.SpreadsheetApp = { openById: id => {
     if (window.__denyBook === id) throw new Error('no access to ' + id);
-    return { getSheetByName: n => (books[id] || sheets)[n], getSheets: () => Object.values(books[id] || sheets) };
+    const target = books[id] || sheets;
+    return { getSheetByName: n => target[n], getSheets: () => Object.values(target), insertSheet: n => (target[n] = makeSheet(n)) };
   } };
 
   const props = { HESED_SHEET_ID: 'sheet1', FORWARD_KEY: 'k123', WA_TOKEN: 'tok', WA_PHONE_ID: 'pid' };

@@ -52,6 +52,7 @@ window.runWorkerTests = async function (workerSource) {
   const text = (from, body, name) => value(from, { type: 'text', text: { body } }, name);
   const itap = (from, id, name) => value(from, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id, title: 'x' } } }, name);
   const tplTap = (from, payload) => value(from, { type: 'button', button: { payload, text: 'x' } });
+  const ltap = (from, id) => value(from, { type: 'interactive', interactive: { type: 'list_reply', list_reply: { id, title: 'x' } } });
 
   // 1. The door itself
   let w = await load();
@@ -154,16 +155,16 @@ window.runWorkerTests = async function (workerSource) {
   await deliver(w, withHesed, [{ statuses: [{ status: 'failed', recipient_id: A, errors: [{ code: 131026 }] }] }]);
   check('failed status reaches the hesed log', tab('יומן').some(r => r[1] === A && /131026/.test(r[3])) && workerSent.length === 0, tab('יומן').slice(-1));
 
-  // 9. The coordinator list: refreshed after two minutes, and kept when a refresh fails
+  // 9. The coordinator list: refreshed after half a minute, and kept when a refresh fails
   const realNow = Date.now; let skew = 0; Date.now = () => realNow() + skew;
   tab('רכזים').push(['דני הרכז', A]);          // A becomes a coordinator in the sheet
   reset();
   await deliver(w, withHesed, [text(A, 'קריאות')]);
-  check('new coordinator, inside the two minutes: still a member', msgCalls().length === 0 && workerSent.length === 1, [hesedCalls, workerSent]);
-  skew += 121000; reset();
+  check('new coordinator, inside the half minute: still a member', msgCalls().length === 0 && workerSent.length === 1, [hesedCalls, workerSent]);
+  skew += 31000; reset();
   await deliver(w, withHesed, [text(A, 'קריאות')]);
-  check('new coordinator, after two minutes: recognised', rolesCalls().length === 1 && workerSent.length === 0 && /הקריאות האחרונות/.test(hesedText(__sent[0])), [hesedCalls, workerSent, __sent]);
-  skew += 121000; rolesDown = true; reset();
+  check('new coordinator, after half a minute: recognised', rolesCalls().length === 1 && workerSent.length === 0 && /הקריאות האחרונות/.test(hesedText(__sent[0])), [hesedCalls, workerSent, __sent]);
+  skew += 31000; rolesDown = true; reset();
   await deliver(w, withHesed, [text(A, 'קריאות')]);
   check('refresh fails: the last list is kept, the coordinator still reaches hesed', workerSent.length === 0 && /הקריאות האחרונות/.test(hesedText(__sent[0])), [workerSent, __sent]);
   rolesDown = false; Date.now = realNow;
@@ -209,8 +210,65 @@ window.runWorkerTests = async function (workerSource) {
   await deliver(w, withHesed, [itap(G, 'g:save')]);
   check('module down, "g:" button: the gabbai is told to try again', workerSent.length === 1 && /תקלה זמנית ברישום העליות/.test(workerText(workerSent[0])), workerSent);
   hesedDown = false;
+
+  // 12. Requests for an aliyah sit behind the same door: "r:" taps, the word "עלייה", and everything from someone in the middle of a request
+  const M = '972503330001';
+  const toM = re => __sent.some(s => s.to === M && re.test(hesedText(s)));
+  w = await load(); reset();
+  await deliver(w, withHesed, [text(STRANGER, 'שלום')]);
+  const menuRows = () => workerSent.length === 1 && workerSent[0].interactive && workerSent[0].interactive.type === 'list' ? workerSent[0].interactive.action.sections[0].rows : [];
+  check('requests on: the menu has a row that opens a request', menuRows().some(r => r.id === 'r:start' && r.title === 'בקשת עלייה לתורה'), workerSent);
+  check('requests on: the menu stays within the WhatsApp limits', menuRows().length === 10 && new Set(menuRows().map(r => r.id)).size === 10
+    && menuRows().every(r => r.title.length <= 24 && r.description.length <= 72), menuRows());
+  check('requests on: committee and donation share one row', menuRows().some(r => r.id === 'contact') && !menuRows().some(r => r.id === 'vaad' || r.id === 'donate'), menuRows());
+  reset();
+  await deliver(w, withHesed, [value(STRANGER, { type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'contact', title: 'ועד ותרומה' } } })]);
+  check('the shared row answers with both the contacts and the donation link', workerSent.length === 1 && /ועד בית הכנסת/.test(workerText(workerSent[0])) && /#truma/.test(workerText(workerSent[0])), workerSent);
+  reset();
+  await deliver(w, withHesed, [ltap(M, 'r:start')]);
+  check('a tap on the menu row opens a request', msgCalls().length === 1 && workerSent.length === 0 && toM(/מה האירוע/), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(M, 'ביטול')]);
+  check('and it can be stopped', toM(/הבקשה לא נשלחה/), __sent);
+  reset();
+  await deliver(w, withHesed, [text(STRANGER, 'עליית גג')]);
+  check('member: a text that only looks like the word is not sent to the module', msgCalls().length === 0 && workerSent.length === 1, [hesedCalls, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(M, 'אפשר לבקש עלייה?')]);
+  check('member: "עלייה" reaches the module, the info bot stays quiet', msgCalls().length === 1 && workerSent.length === 0 && toM(/בקשת עלייה לתורה/), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(M, 'מתי מנחה')]);
+  check('member at a button step: another question is answered by the info bot', msgCalls().length === 1 && workerSent.length === 1 && __sent.length === 0, [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [itap(M, 'r:k:simcha')]);
+  check('member: an "r:" button reaches the module', workerSent.length === 0 && toM(/לאיזו שבת הבקשה/), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [ltap(M, 'r:d:2026-12-26')]);
+  check('member: a row of the list reaches the module', workerSent.length === 0 && toM(/מה שמך המלא/), [__sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(M, 'יעקב כהן')]);
+  check('member in the middle: a plain name reaches the module, with no wait for the list', rolesCalls().length === 0 && workerSent.length === 0 && toM(/מי מבקש לעלות לתורה/), [hesedCalls, __sent, workerSent]);
+  w = await load(); reset();   // another Worker instance, which has not seen this member: it learns from the list
+  await deliver(w, withHesed, [text(M, 'נועם בן יעקב')]);
+  check('member in the middle, another Worker instance: recognised from the list', rolesCalls().length === 1 && workerSent.length === 0 && toM(/מה השמחה/), [hesedCalls, __sent, workerSent]);
+  reset();
+  await deliver(w, withHesed, [text(M, 'ביטול'), text(M, 'שלום')]);
+  check('member: after stopping, a normal message is answered by the info bot', toM(/הבקשה לא נשלחה/) && workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])), [__sent, workerSent]);
+  hesedDown = true; reset();
+  await deliver(w, withHesed, [itap(M, 'r:send')]);
+  check('module down, "r:" button: the member is told to try again', workerSent.length === 1 && /תקלה זמנית בבקשת העלייה/.test(workerText(workerSent[0])), workerSent);
+  reset();
+  await deliver(w, withHesed, [text(M, 'עלייה')]);
+  check('module down, "עלייה": the member is told to try again', workerSent.length === 1 && /תקלה זמנית בבקשת העלייה/.test(workerText(workerSent[0])), workerSent);
+  hesedDown = false;
   PropertiesService.getScriptProperties().setProperty('ALIYOT_SHEET_ID', '');
   window.alyNow_ = () => new Date();
+  w = await load(); reset();
+  await deliver(w, withHesed, [text(STRANGER, 'שלום')]);
+  check('requests off: the menu does not mention them', workerSent.length === 1 && /הבוט של בית הכנסת/.test(workerText(workerSent[0])) && menuRows().length === 10 && !JSON.stringify(workerSent[0]).includes('עלייה') && menuRows().some(r => r.id === 'donate'), workerSent);
+  reset();
+  await deliver(w, withHesed, [text(STRANGER, 'עלייה')]);
+  check('requests off: "עלייה" falls through to the info bot', workerSent.length === 1 && __sent.length === 0, [__sent, workerSent]);
 
   return results;
 };

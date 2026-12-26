@@ -5,6 +5,7 @@
 // למספר יש Webhook אחד, ולכן ה-Worker הזה הוא גם הנתב: מה ששייך למערך החסד עובר ל-Apps Script
 // של החסד (tools/hesed/hesed.gs), שעונה "handled" (טיפלתי) או "skip" (לא שלי). כל השאר נענה כאן.
 // באותו Apps Script יושב גם רישום העליות של הגבאים (tools/hesed/aliyot.gs): כפתורי "g:" והודעות של גבאים.
+// ושם גם הבקשות לעליות (tools/hesed/requests.gs): כפתורי "r:", הודעה קצרה עם המילה "עלייה", ומי שבאמצע בקשה.
 // באותה שיטה, הודעה שמתחילה ב"אתר", תמונה או קובץ עוברים לעדכון האתר (tools/site-admin/site-admin.gs), שבודק שם מי השולח.
 //
 // סודות (Workers > Settings > Variables and Secrets):
@@ -127,37 +128,61 @@ async function adminTook_(env, v, m) {
 // ---------- מערך החסד: ניתוב ל-Apps Script נפרד ----------
 
 const HESED_TEXT_ = /^(חסד|הסר|הסרה)( |$)/;   // אחרי norm(): "חסד", "חסד הצטרפות דוד", "הסר"
-const HESED_ROLES_TTL = 120;                  // שניות: כמה זמן זוכרים מי הרכזים (רכז חדש בגיליון מזוהה תוך שתי דקות)
-let hesedRoles_ = { at: 0, set: null };
+// בקשת עלייה לקראת שמחה או יארצייט (requests.gs): הודעה קצרה עם המילה "עלייה", או שמתחילה ב"יארצייט" / "אזכרה"
+const REQUEST_TEXT_ = /(^| )[ובהלמשכ]{0,2}(עליה|עלייה)( |$)|^(יארצייט|יורצייט|יארציט|אזכרה)( |$)/;
+const requestText_ = q => !!q && q.split(' ').length <= 8 && REQUEST_TEXT_.test(q);
+const REQUEST_FLOW_MS = 30 * 60 * 1000;       // כמו stateTtl ב-requests.gs
+const inRequest_ = new Map();                 // מי שבאמצע בקשת עלייה: חתימת המספר -> עד מתי. ההודעות הרגילות שלו עוברות למודול
+// שניות: כמה זמן זוכרים מי הרכזים, הגבאים ומי שבאמצע בקשת עלייה (רכז חדש בגיליון מזוהה תוך חצי דקה).
+// קצר, כדי שמי שהתחיל בקשה דרך שרת אחר של Cloudflare יזוהה עד שיגיע לכתוב את השמות
+const HESED_ROLES_TTL = 30;
+const HESED_ROLES_RETRY = 60;                 // שניות עד ניסיון חוזר אחרי רענון שנכשל
+let hesedRoles_ = { at: 0, set: null, requests: false };
 
 /** true = החסד טיפל בהודעה (או שהיא שלו ונכשלה, והשולח קיבל הודעת תקלה). false = בוט המידע עונה כרגיל. */
 async function hesedTook_(env, v, m) {
   const tap = tapId_(m), aliyot = tap.startsWith('g:');   // "g:" = רישום העליות של הגבאים, באותו Apps Script
-  const direct = aliyot || tap.startsWith('h:') || (m.type === 'text' && HESED_TEXT_.test(norm((m.text || {}).body)));
+  const q = m.type === 'text' ? norm((m.text || {}).body) : '';
+  const request = tap.startsWith('r:') || requestText_(q);   // "r:" = בקשות לעליות, באותו Apps Script
+  const direct = aliyot || request || tap.startsWith('h:') || HESED_TEXT_.test(q);
   if (!m.from) { if (!direct) return false; await send_(env, m.from_user_id, { kind: 'plain', text: NO_PHONE_ }); return true; }
-  // הודעה רגילה עוברת לשם רק אם השולח רכז/ת או גבאי (ייתכן שהוא באמצע פתיחת קריאה או רישום עליות). חבר קהילה רגיל לא מחכה ל-Apps Script
-  if (!direct && !(await hesedCoordinators_(env)).has(await hmacHex_(env.HESED_KEY || '', String(m.from)))) return false;
+  const sig = direct && !request ? '' : await hmacHex_(env.HESED_KEY || '', String(m.from));
+  // הודעה רגילה עוברת לשם רק אם השולח רכז/ת או גבאי (ייתכן שהוא באמצע פתיחת קריאה או רישום עליות), או באמצע בקשת עלייה.
+  // חבר קהילה רגיל לא מחכה ל-Apps Script
+  if (!direct && !((inRequest_.get(sig) || 0) > Date.now()) && !(await hesedCoordinators_(env)).has(sig)) return false;
   const res = await hesedCall_(env, onlyThis_(v, m));
-  if (res === 'handled') return true;
+  if (res === 'handled') {
+    if (request || inRequest_.has(sig)) {          // מעכשיו גם שם, שמות ופרטים שיכתוב מגיעים למודול, בלי לחכות לרענון הרשימה
+      if (inRequest_.size > 500) { const now = Date.now(); inRequest_.forEach((until, k) => { if (until <= now) inRequest_.delete(k); }); }
+      inRequest_.set(sig, Date.now() + REQUEST_FLOW_MS);
+    }
+    return true;
+  }
+  // "לא שלי" ממי שסומן כאן: אולי הבקשה הסתיימה, ואולי שאל משהו אחר באמצע. הסימון נשאר עוד רגע, עד שרשימה טרייה תגיד אם הוא עדיין באמצע
+  if (res === 'skip' && inRequest_.has(sig)) inRequest_.set(sig, Math.min(inRequest_.get(sig), Date.now() + (HESED_ROLES_TTL + 15) * 1000));
   if (res === 'skip' || !direct) return false;   // "לא שלי", או רכז כשהחסד לא זמין: בוט המידע עונה
-  await send_(env, m.from, { kind: 'plain', text: aliyot ? 'תקלה זמנית ברישום העליות. נסו שוב בעוד דקה.' : 'תקלה זמנית במערך החסד. נסו שוב בעוד דקה.' });
+  await send_(env, m.from, { kind: 'plain', text: aliyot ? 'תקלה זמנית ברישום העליות. נסו שוב בעוד דקה.'
+    : request ? 'תקלה זמנית בבקשת העלייה. נסו שוב בעוד דקה.' : 'תקלה זמנית במערך החסד. נסו שוב בעוד דקה.' });
   return true;
 }
 
 const hesedCall_ = (env, body, timeoutMs) => moduleCall_('hesed', env.HESED_URL, env.HESED_KEY, body, timeoutMs);
 
-// רשימת הרכזים מגיעה כחתימות (HMAC) של המספרים, לא כמספרים, ונשמרת בזיכרון לשתי דקות.
+// רשימת הרכזים, הגבאים ומי שבאמצע בקשת עלייה מגיעה כחתימות (HMAC) של המספרים, לא כמספרים, ונשמרת בזיכרון לחצי דקה.
 // רענון שנכשל משאיר את הרשימה האחרונה (ניסיון חוזר אחרי דקה), כדי שרכז באמצע פתיחת קריאה לא ייפול לבוט המידע
 async function hesedCoordinators_(env) {
   const now = Date.now();
   if (hesedRoles_.set && now - hesedRoles_.at < HESED_ROLES_TTL * 1000) return hesedRoles_.set;
-  let list = null;
+  let list = null, requests = hesedRoles_.requests;
   try {
     const j = JSON.parse(await hesedCall_(env, { op: 'roles' }, 8000));
-    if (Array.isArray(j.coordinators)) list = j.coordinators.concat(Array.isArray(j.gabbaim) ? j.gabbaim : []);
+    if (Array.isArray(j.coordinators)) {
+      list = j.coordinators.concat(Array.isArray(j.gabbaim) ? j.gabbaim : [], Array.isArray(j.requesters) ? j.requesters : []);
+      requests = j.requests === true;            // המודול של הבקשות לעליות פעיל: התפריט מזכיר אותו
+    }
   } catch (e) { console.log('hesed roles failed', e && e.message || e); }
-  hesedRoles_ = list ? { at: now, set: new Set(list) }
-    : { at: now - (HESED_ROLES_TTL - 60) * 1000, set: hesedRoles_.set || new Set() };
+  hesedRoles_ = list ? { at: now, set: new Set(list), requests }
+    : { at: now - (HESED_ROLES_TTL - HESED_ROLES_RETRY) * 1000, set: hesedRoles_.set || new Set(), requests };
   return hesedRoles_.set;
 }
 
@@ -219,7 +244,7 @@ const has = (q, ...words) => words.some(w => new RegExp('(^| )[ובהלמשכ]{0
 
 // כל שורה ברשימה = נושא; הלחיצה נכנסת לבוט כאילו נכתבה המילה שבצד ימין
 const TOPICS = { menu: 'תפריט', shabbat: 'שבת', weekday: 'חול', zmanim: 'זמני היום', shiurim: 'שיעורים', events: 'אירועים',
-  library: 'ספרייה', dvar: 'דבר תורה', vaad: 'ועד', donate: 'תרומה', groups: 'קבוצות' };
+  library: 'ספרייה', dvar: 'דבר תורה', vaad: 'ועד', donate: 'תרומה', contact: 'ועד ותרומה', groups: 'קבוצות' };
 const MENU_ROWS = [
   ['shabbat', 'שבת', 'זמני התפילות והדלקת נרות'],
   ['weekday', 'יום חול', 'מנייני שחרית, מנחה וערבית'],
@@ -251,6 +276,13 @@ const MENU_TEXT = [
 ].join('\n');
 const MENU = { kind: 'list', button: 'בחירת נושא', rows: MENU_ROWS, text: MENU_TEXT,
   body: 'שלום! אני הבוט של בית הכנסת הכיפה.\nבחרו נושא מהרשימה, או כתבו שאלה, למשל "ספר משנה ברורה".\nשאלה שאין לי עליה תשובה עוברת לוועד.' };
+// כשהבקשות לעליות פעילות (requests.gs): שורה שפותחת בקשה. וואטסאפ מגביל רשימה לעשר שורות, ולכן "ועד" ו"תרומה" מתאחדות אז לשורה אחת.
+// "r:start" עובר ישר למודול (hesedTook_), לא ל-TOPICS
+const MENU_ROWS_REQUESTS = MENU_ROWS.filter(r => r.id !== 'donate').flatMap(r =>
+  r.id === 'events' ? [{ id: 'r:start', title: 'בקשת עלייה לתורה', description: 'לקראת שמחה או יארצייט' }, r]
+    : r.id === 'vaad' ? [{ id: 'contact', title: 'ועד ותרומה', description: 'אנשי קשר ותרומה לבית הכנסת' }] : [r]);
+const menu_ = () => !hesedRoles_.requests ? MENU : Object.assign({}, MENU, { rows: MENU_ROWS_REQUESTS,
+  text: MENU_TEXT.replace('\nכל שאלה אחרת', '\n• *עלייה*: בקשת עלייה לתורה לקראת שמחה או יארצייט\nכל שאלה אחרת') });
 
 const ADDRESS_ = [
   'בית הכנסת הכיפה: רחוב הצבי 22, שכונה ה\', באר שבע.',
@@ -266,7 +298,7 @@ async function answer_(text, who, env) {
   const q = norm(text);
   // ברכה / בקשת תפריט: מילה שלמה בלבד (אחרת "הי" תופס גם את "היום" ו"זמני היום" מחזיר תפריט)
   const words = q.split(' ');
-  if (!q || words.length <= 3 && (words.some(w => GREET_.has(w)) || /^(בוקר|ערב|לילה|שבוע) טוב/.test(q))) return MENU;
+  if (!q || words.length <= 3 && (words.some(w => GREET_.has(w)) || /^(בוקר|ערב|לילה|שבוע) טוב/.test(q))) return menu_();
   // "תודה", "אמן", "סבבה": לא שאלה, לא מעבירים לוועד
   if (words.length <= 4 && words.some(w => THANKS_.has(w)) && words.every(w => THANKS_.has(w) || THANKS_FILL_.has(w))) return 'בשמחה! כתבו "תפריט" בכל זמן.';
   try {
@@ -277,6 +309,7 @@ async function answer_(text, who, env) {
     if (has(q, 'אורייתא')) return await oraita_();
     if (has(q, 'אירוע', 'אירועים', 'מה קורה')) return await events_();
     if (has(q, 'ספר', 'ספרים', 'ספרייה', 'ספריה', 'ספריית', 'מדף')) return await library_(q);
+    if (q === norm(TOPICS.contact)) return [await board_(), '', `לתרומה: ${SITE}/#truma`].join('\n');   // השורה המאוחדת בתפריט
     if (has(q, 'תרומה', 'לתרום', 'תרומות')) return `אפשר לתרום לבית הכנסת דרך האתר: ${SITE}/#truma\nתודה רבה!`;
     // "מה הכתובת?", "איך מגיעים?": כתובת וקישורי ניווט ("כתובת מייל" נשאר לוועד)
     if ((has(q, 'כתובת', 'מיקום', 'איך מגיעים', 'איך להגיע', 'איך מגיעה', 'איך מגיע', 'ניווט', 'וייז', 'ווייז', 'waze', 'גוגל מפות', 'מפה', 'חניה', 'חנייה', 'איפה בית הכנסת', 'היכן בית הכנסת', 'איפה אתם', 'איפה נמצא בית', 'באיזה רחוב') || /^(איפה|היכן)( זה| נמצא| אתם)?$/.test(q))
@@ -301,7 +334,7 @@ async function answer_(text, who, env) {
     if (has(q, 'תפילה', 'תפילות', 'מתפללים')) return { kind: 'buttons', body: 'אילו זמנים?',
       buttons: [{ id: 'shabbat', title: 'שבת' }, { id: 'weekday', title: 'יום חול' }, { id: 'zmanim', title: 'זמני היום' }] };
     // "מה אתה יכול לעשות?", "במה אתה יכול לעזור?": התפריט
-    if (has(q, 'לעזור', 'עזרה', 'יכול לעשות', 'יכולה לעשות', 'מה אתה', 'מה את', 'מה יש לך', 'מה אפשר', 'איך זה עובד')) return MENU;
+    if (has(q, 'לעזור', 'עזרה', 'יכול לעשות', 'יכולה לעשות', 'מה אתה', 'מה את', 'מה יש לך', 'מה אפשר', 'איך זה עובד')) return menu_();
     // שם ספר בלי המילה "ספר" ("היכן אני מוצא קיצור שולחן ערוך"): עונים רק אם כל המילים נמצאות בשם של ספר
     const lib = await library_(q, true);
     if (lib) return lib;

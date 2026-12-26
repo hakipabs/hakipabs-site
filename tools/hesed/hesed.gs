@@ -21,7 +21,8 @@
  *   מתנדבים נרשמים בעצמם: כותבים "חסד" ולוחצים "להצטרף כמתנדב/ת". להסרה: "הסר"
  *   ("הצטרפות" לבדה שייכת לבוט המידע: קבוצות הוואטסאפ והמייל)
  *
- * באותו פרויקט יכול לשבת גם aliyot.gs (רישום העליות של הגבאים). הוא מקבל כל הודעה לפני החסד, דרך אותו doPost.
+ * באותו פרויקט יכולים לשבת גם aliyot.gs (רישום העליות של הגבאים) ו-requests.gs (בקשות לעליות לקראת שמחה או יארצייט).
+ * הם מקבלים כל הודעה לפני החסד, דרך אותו doPost.
  */
 
 const HESED = {
@@ -81,8 +82,12 @@ function doPost(e) {
   const key = props_('FORWARD_KEY');
   if (!key || body.k !== key) return out_('forbidden');
   try {
-    if (body.op === 'roles') return out_(JSON.stringify({ coordinators: coordinatorKeys_(key),
-      gabbaim: typeof alyGabbaiKeys_ === 'function' ? alyGabbaiKeys_(key) : [] }));
+    if (body.op === 'roles') {
+      const req = typeof reqActiveKeys_ === 'function';   // בקשות לעליות (requests.gs): מי שבאמצע בקשה, והאם המודול פעיל
+      return out_(JSON.stringify({ coordinators: coordinatorKeys_(key),
+        gabbaim: typeof alyGabbaiKeys_ === 'function' ? alyGabbaiKeys_(key) : [],
+        requesters: req ? reqActiveKeys_(key) : [], requests: req && !!props_('ALIYOT_SHEET_ID') }));
+    }
     return out_(handleWebhook_(body.payload) ? 'handled' : 'skip');
   } catch (err) {
     log_('', 'שגיאה', String((err && err.stack) || err));
@@ -111,16 +116,22 @@ function handleWebhook_(p) {
       const cache = CacheService.getScriptCache();
       if (cache.get('mid:' + m.id)) { handled = true; return; }   // מטא שולחים לפעמים את אותה הודעה פעמיים
       cache.put('mid:' + m.id, '1', 21600);
-      // רישום העליות (aliyot.gs, אם הוא בפרויקט) קודם: כפתורי "g:", "גבאי", וגבאי באמצע רישום.
-      // תקלה שם לא מפילה את החסד: רק כפתור "g:" מחזיר שגיאה, כל הודעה אחרת ממשיכה לחסד כרגיל
-      let aly = false;
-      try { aly = typeof alyMessage_ === 'function' && alyMessage_(m); }
-      catch (err) {
-        log_(m.from, 'שגיאה ברישום העליות', String((err && err.stack) || err));
-        const tap = (m.button && m.button.payload) || (m.interactive && m.interactive.button_reply && m.interactive.button_reply.id) || '';
-        if (String(tap).startsWith('g:')) throw err;
-      }
-      if (aly || handleMessage_(m, names[m.from] || '')) handled = true;
+      // המודולים שבאותו פרויקט, אם הם שם, לפני החסד: רישום העליות (aliyot.gs: כפתורי "g:", "גבאי", גבאי באמצע רישום),
+      // ואחריו בקשות לעליות (requests.gs: כפתורי "r:", "עלייה", מי שבאמצע בקשה).
+      // תקלה במודול לא מפילה את החסד: רק כפתור של אותו מודול מחזיר שגיאה, כל הודעה אחרת ממשיכה הלאה כרגיל
+      const tap = String((m.button && m.button.payload) || (m.interactive && ((m.interactive.button_reply && m.interactive.button_reply.id) ||
+        (m.interactive.list_reply && m.interactive.list_reply.id))) || '');
+      let taken = false;
+      [['g:', 'רישום העליות', () => typeof alyMessage_ === 'function' && alyMessage_(m)],
+        ['r:', 'בקשות העליות', () => typeof reqMessage_ === 'function' && reqMessage_(m)]].forEach(([prefix, what, run]) => {
+        if (taken) return;
+        try { taken = !!run(); }
+        catch (err) {
+          log_(m.from, 'שגיאה ב' + what, String((err && err.stack) || err));
+          if (tap.startsWith(prefix)) throw err;
+        }
+      });
+      if (taken || handleMessage_(m, names[m.from] || '')) handled = true;
     });
     (v.statuses || []).forEach(s => {
       if (s.status === 'failed') log_(s.recipient_id, 'שליחה נכשלה', JSON.stringify(s.errors || []));

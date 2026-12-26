@@ -73,6 +73,7 @@ window.runAliyotTests = function () {
   __hebcalDown = true;
   check('Hebcal is down: nothing is sent', alyTick_(at('2026-12-19T18:30:00+02:00')) === 'quiet' && __sent.length === 0 && tab('שבתות').length === 1, [__sent, tab('שבתות')]);
   __hebcalDown = false;
+  check('Shabbat morning: the clock leaves at once', alyTick_(at('2026-12-19T11:00:00+02:00')) === 'early' && __sent.length === 0);
   check('Shabbat afternoon: quiet', alyTick_(at('2026-12-19T16:00:00+02:00')) === 'quiet' && __sent.length === 0 && tab('שבתות').length === 1, tab('שבתות'));
   check('ten minutes before the threshold: quiet', alyTick_(at('2026-12-19T18:10:00+02:00')) === 'quiet' && __sent.length === 0);
   check('the middle of the night: nothing is sent', alyTick_(at('2026-12-20T02:00:00+02:00')) === 'night' && __sent.length === 0);

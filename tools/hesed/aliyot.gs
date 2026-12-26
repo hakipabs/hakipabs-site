@@ -10,7 +10,7 @@
  * Script property אחד נוסף: ALIYOT_SHEET_ID (נוצר ב-setupAliyot). בלעדיו הקובץ הזה לא עושה כלום.
  *
  * הזרימה:
- *   כל חצי שעה aliyotTick בודק אם השבת יצאה. אחרי צאת השבת: שורה לכל מניין בלשונית "שבתות",
+ *   כל 10 דקות aliyotTick בודק אם השבת יצאה. אחרי צאת השבת: שורה לכל מניין בלשונית "שבתות",
  *   ותבנית aliyot_record לכל גבאי של המניין, עם הכפתורים "כן, הייתי הגבאי" / "לא הייתי"
  *   הראשון שעונה כן כותב את העולים בהודעה אחת (שם בכל שורה), אחר כך הערות, בודק את הסיכום ולוחץ "שמור"
  *   כל עלייה היא שורה בלשונית "עליות". גבאי יכול לכתוב "גבאי" כדי לראות מה המצב, ו"גבאי תיקון" כדי לתקן
@@ -25,7 +25,7 @@ const ALIYOT = {
   earliest: '07:00',       // לא שולחים הודעה יזומה בלילה
   latest: '23:00',
   windowDays: 2,           // אם לא נשלח במוצאי שבת (תקלה, יום טוב): מנסים עד יום שני בערב
-  tickMinutes: 30,
+  tickMinutes: 10,         // מותר ב-Apps Script: 1, 5, 10, 15, 30. אחרי שינוי מריצים שוב installAliyotTrigger
   maxLines: 14,
   maxName: 60,
   maxNotes: 500,
@@ -71,11 +71,11 @@ function setupAliyot() {
   Logger.log('עכשיו: למלא את הלשונית "גבאים" (שם, טלפון, מניין), ואז להריץ installAliyotTrigger');
 }
 
-/** בדיקה כל חצי שעה אם השבת יצאה. הרצה נוספת מחליפה את הקודמת, לא מוסיפה עוד אחת. */
+/** בדיקה כל 10 דקות אם השבת יצאה. הרצה נוספת מחליפה את הקודמת, לא מוסיפה עוד אחת. */
 function installAliyotTrigger() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'aliyotTick').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('aliyotTick').timeBased().everyMinutes(ALIYOT.tickMinutes).create();
-  Logger.log('הותקן. הבוט יפנה לגבאים בכל מוצאי שבת, שעה עד שעה וחצי אחרי צאת השבת.');
+  Logger.log('הותקן. הבוט יפנה לגבאים בכל מוצאי שבת, בין שעה לשעה ועשר דקות אחרי צאת השבת.');
 }
 
 /** בדיקה ידנית: מה הבוט היה עושה עכשיו, בלי לשלוח כלום. */
@@ -89,10 +89,14 @@ function aliyotDryRun() {
 }
 
 // ---------- השעון: הפנייה היזומה במוצאי שבת ----------
+// השעון עצמו רץ כל השבוע (ב-Apps Script אין "כל 10 דקות רק במוצאי שבת"), אבל מחוץ לזמנים שלו הוא יוצא מיד,
+// בלי לקרוא את הגיליון ובלי לפנות לאתר או ל-Hebcal
 
 function aliyotTick() {
   if (!props_('ALIYOT_SHEET_ID')) return;
   try { alyTick_(alyNow_()); } catch (e) { alyLog_('', 'שגיאה בפנייה השבועית', String((e && e.stack) || e)); }
+  // אותו שעון משמש גם את הבקשות לעליות (requests.gs, אם הוא בפרויקט): סיכום לגבאים לפני השבת
+  try { if (typeof reqTick_ === 'function') reqTick_(alyNow_()); } catch (e) { alyLog_('', 'שגיאה בסיכום הבקשות', String((e && e.stack) || e)); }
 }
 
 function alyNow_() { return new Date(); }
@@ -118,6 +122,7 @@ function alyShort_(ymd) { const a = String(ymd).split('-'); return a.length === 
 function alyTick_(now) {
   const p = alyParts_(now), sh = alyLastShabbat_(p);
   if (sh.back > ALIYOT.windowDays) return 'outside';
+  if (sh.back === 0 && p.hm < '16:00') return 'early';                               // שבת לפני 16:00: אין צאת שבת מוקדמת מזה
   if (p.hm < ALIYOT.earliest || p.hm > ALIYOT.latest) return 'night';
   if (alySessions_().some(s => s.ymd === sh.ymd && s.sent !== '')) return 'sent';   // כבר נשלח לשבת הזו
   const cal = alyCalendar_(sh.ymd);
@@ -501,7 +506,8 @@ function alyLatest_(me) {
 
 function alyStatus_(from, me) {
   const l = alyLatest_(me);
-  const help = '\n\nגבאי: המצב של השבת האחרונה\nגבאי תיקון: לתקן רישום שנשמר';
+  const help = '\n\nגבאי: המצב של השבת האחרונה\nגבאי תיקון: לתקן רישום שנשמר' +
+    (typeof reqMessage_ === 'function' ? '\nבקשות: בקשות לעלייה לשבתות הקרובות' : '');
   if (!l.all.length) return reply_(from, 'עוד אין שבת פתוחה לרישום. במוצאי שבת תגיע אליך הודעה.' + help);
   const line = s => `• ${s.minyan}: ${s.status}${s.gabbai ? ` (${s.gabbai})` : ''}`;
   const open = l.mine.filter(s => s.status !== ALY_ST_.saved).slice(0, 3);
