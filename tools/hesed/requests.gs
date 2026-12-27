@@ -17,6 +17,7 @@
  * הגבאים:
  *   ביום חמישי בערב שלפני השבת (ואחר כך עד יום שישי, כשעה וחצי לפני הדלקת נרות) תבנית aliyot_requests_update לכל גבאי של המניין,
  *   עם כמה בקשות יש והכפתור "הצגת הבקשות". בקשה או ביטול שמגיעים אחרי הסיכום יוצאים בעדכון נוסף.
+ *   לאותה הודעה נכנסים גם המועדים מכרטיסי המתפללים (cardDue_ ב-cards.gs): פעם אחת לכל שבת ומניין.
  *   גבאי יכול לכתוב "בקשות" בכל זמן ולראות את כל הבקשות לשבתות הקרובות במניין שלו
  */
 
@@ -376,9 +377,11 @@ function reqFirstCall_(shabbatYmd, last) {
 /** true = מותר לשלוח עכשיו לגבאים. בלי תשובה מ-Hebcal לא שולחים (אולי יום טוב), והבדיקה הבאה תנסה שוב. */
 function reqMaySend_(p, shabbatYmd, cal) {
   if (!cal) return false;
-  const now = `${p.ymd} ${p.hm}`, last = reqLastCall_(shabbatYmd, cal);
+  const now = `${p.ymd} ${p.hm}`, holy = ymd => cal.yomtov.indexOf(ymd) >= 0;
+  // שבוע רגיל, לפני יום חמישי בערב: אין מה לבדוק את שעת הדלקת הנרות באתר
+  if (!holy(alyAddDays_(shabbatYmd, -1)) && now < alyAddDays_(shabbatYmd, -REQ.summaryDaysBefore) + ' ' + REQ.summaryTime) return false;
+  const last = reqLastCall_(shabbatYmd, cal);
   if (now < reqFirstCall_(shabbatYmd, last) || now >= last) return false;
-  const holy = ymd => cal.yomtov.indexOf(ymd) >= 0;
   if (holy(p.ymd)) return !holy(alyAddDays_(p.ymd, 1)) && p.hm >= ALIYOT.fallbackTime;   // יום טוב: רק במוצאי החג
   return true;
 }
@@ -444,29 +447,72 @@ function reqTick_(now) {
   if (p.hm < ALIYOT.earliest || p.hm > ALIYOT.latest) return 'night';
   // מה שהגבאים עוד לא ראו: בקשה חדשה, או ביטול של בקשה שכבר דווחה להם
   const due = r => r.ymd === sh && ((r.status === REQ_ST_.open && r.seen === '') || (r.status === REQ_ST_.cancelled && r.seen === REQ_ST_.open));
-  if (!alySs_().getSheetByName(REQ.tab[0])) return 'none';   // עוד לא הייתה אף בקשה: השעון לא יוצר את הלשונית
-  const all = reqRows_().filter(r => r.ymd === sh);
+  const all = (alySs_().getSheetByName(REQ.tab[0]) ? reqRows_() : []).filter(r => r.ymd === sh);   // השעון לא יוצר את הלשונית
   const todo = all.filter(due);
-  if (!todo.length) return 'none';
+  const minyanim = alyGabbaim_().map(g => g.minyan).filter((mn, i, a) => a.indexOf(mn) === i);
+  const told = reqTold_(sh), wait = reqCards_() && minyanim.some(mn => told.indexOf(mn) < 0);      // המועדים יוצאים פעם אחת לכל מניין
+  if (!todo.length && !wait) return 'none';
   const cal = reqCal_(sh);
   if (!reqMaySend_(p, sh, cal)) return 'quiet';
   const gabbaim = alyGabbaim_();
   if (!gabbaim.length) return 'no gabbaim';
   const when = cal.label === alyShort_(sh) ? cal.label : `${cal.label} (${alyShort_(sh)})`;
-  const told = {};
-  gabbaim.map(g => g.minyan).filter((mn, i, a) => a.indexOf(mn) === i).forEach(mn => {
+  const dates = wait ? reqDates_(sh, cal) : [], seen = {};
+  let sent = 0, failed = 0;
+  minyanim.forEach(mn => {
     const mine = r => r.minyan === mn || r.minyan === REQ.anyMinyan;
     const batch = todo.filter(mine);
-    if (!batch.length) return;
-    const what = reqWhat_(batch, !all.some(r => mine(r) && r.seen !== ''));
+    const n = told.indexOf(mn) < 0 ? reqDatesFor_(dates, [mn]).reduce((sum, d) => sum + d.lines.length, 0) : 0;
+    if (!batch.length && !n) return;
+    const what = [reqWhat_(batch, told.indexOf(mn) < 0 && !all.some(r => mine(r) && r.seen !== '')),
+      n === 1 ? 'מועד אחד מהכרטיסים' : n ? `${n} מועדים מהכרטיסים` : ''].filter(Boolean).join(', ');
     const to = gabbaim.filter(g => g.minyan === mn);
     const res = waSendAll_(to.map(g => [g.phone, template_(REQ.tpl, [firstName_(g.name), when, mn, what], [REQ_ACT_ + 'show:' + sh])]));
     const ok = res.filter(r => r.ok).length, bad = res.find(r => !r.ok);
     alyLog_('', `סיכום בקשות: ${mn}`, `שבת ${sh}, ${what}, נשלח ל-${ok} מתוך ${to.length}` + (bad ? ` (${bad.code} ${bad.err})` : ''));
-    if (ok) batch.forEach(r => { told[r.id] = r; });     // אף גבאי לא קיבל: הבדיקה הבאה תנסה שוב
+    if (!ok) { failed++; return; }                       // אף גבאי לא קיבל: הבדיקה הבאה תנסה שוב
+    sent++;
+    if (n) reqTell_(sh, told, mn);
+    batch.forEach(r => { seen[r.id] = r; });
   });
-  Object.keys(told).forEach(id => reqSet_(told[id], 'seen', told[id].status));
-  return Object.keys(told).length ? 'done' : 'failed';
+  Object.keys(seen).forEach(id => reqSet_(seen[id], 'seen', seen[id].status));
+  return sent ? 'done' : failed ? 'failed' : 'none';
+}
+
+// ---------- המועדים מכרטיסי המתפללים (cards.gs, אם הוא בפרויקט) ----------
+
+function reqCards_() { return typeof cardDue_ === 'function' && cardReady_(); }
+
+/** תקלה בכרטיסים לא עוצרת את הבקשות. היא נרשמת ביומן פעם בשעה. */
+function reqDates_(shabbatYmd, cal) {
+  try { return reqCards_() ? cardDue_(shabbatYmd, cal ? cal.label : '') : []; } catch (e) {
+    const cache = CacheService.getScriptCache();
+    if (!cache.get('req:dates:err')) { cache.put('req:dates:err', '1', 3600); alyLog_('', 'שגיאה במועדים מהכרטיסים', String((e && e.stack) || e)); }
+    return [];
+  }
+}
+
+/** המועדים של המניינים האלה. מתפלל בלי מניין קבוע (או עם מניין שאין לו גבאי) מופיע אצל כולם. */
+function reqDatesFor_(dates, minyanim) {
+  const all = alyGabbaim_().map(g => alyKey_(g.minyan)), mine = minyanim.map(alyKey_);
+  return dates.filter(d => all.indexOf(alyKey_(d.minyan)) < 0 || mine.indexOf(alyKey_(d.minyan)) >= 0);
+}
+
+function reqDatesParts_(shabbatYmd, cal, minyanim) {
+  const list = reqDatesFor_(reqDates_(shabbatYmd, cal), minyanim);
+  if (!list.length) return [];
+  return [`*מועדים מהכרטיסים · ${reqWhen_((cal && cal.label) || '', shabbatYmd)}*`]
+    .concat(list.map(d => `*${d.name}*\n${d.lines.join('\n')}\nעלה לאחרונה: ${d.last || 'לא מצאתי ברישום'}`));
+}
+
+/** המניינים שכבר קיבלו את המועדים לשבת הזו. נשמרת רק השבת האחרונה. */
+function reqTold_(shabbatYmd) {
+  const s = JSON.parse(props_('CARD_DATES_TOLD') || '{}');
+  return s.ymd === shabbatYmd ? s.minyanim : [];
+}
+function reqTell_(shabbatYmd, told, minyan) {
+  told.push(minyan);
+  PropertiesService.getScriptProperties().setProperty('CARD_DATES_TOLD', JSON.stringify({ ymd: shabbatYmd, minyanim: told }));
 }
 
 /** "3 בקשות", ובעדכון שאחרי הסיכום: "בקשה חדשה אחת, ביטול אחד". */
@@ -501,25 +547,27 @@ function reqShow_(from, ymd) {
   const rows = reqFor_(me).filter(r => r.ymd === ymd);
   const cal = reqCal_(ymd);
   const head = `*בקשות לעלייה · ${reqWhen_((rows[0] && rows[0].label) || (cal && cal.label) || '', ymd)}*`;
-  if (!rows.length) return reply_(from, head + '\n\nאין בקשות לשבת הזו במניין שלך.');
+  const dates = reqDatesParts_(ymd, cal, me.map(g => g.minyan));
+  if (!rows.length) return reqSendLong_(from, dates.length ? dates.concat(['אין בקשות לשבת הזו במניין שלך.']) : [head, 'אין בקשות לשבת הזו במניין שלך.']);
   const n = rows.filter(r => r.status === REQ_ST_.open).length;
-  return reqSendLong_(from, [head].concat(rows.map(reqLine_), [n === 1 ? 'בקשה אחת.' : `${n} בקשות.`]));
+  return reqSendLong_(from, [head].concat(rows.map(reqLine_), [n === 1 ? 'בקשה אחת.' : `${n} בקשות.`], dates));
 }
 
-/** "בקשות" מגבאי: כל הבקשות לשבתות הקרובות. */
+/** "בקשות" מגבאי: כל הבקשות לשבתות הקרובות, והמועדים לקראת השבת הבאה. */
 function reqShowAll_(from) {
   const me = alyMine_(from);
   if (!me.length) return reply_(from, 'הרשימה הזו פתוחה רק לגבאים. לבקשת עלייה כתבו: עלייה');
   const today = alyParts_(alyNow_()).ymd;
   const rows = reqFor_(me).filter(r => r.ymd >= today).sort((a, b) => a.ymd.localeCompare(b.ymd) || Number(a.id) - Number(b.id));
-  const foot = 'לפני כל שבת שיש לקראתה בקשות נשלח אליך סיכום.';
-  if (!rows.length) return reply_(from, 'אין כרגע בקשות לעלייה לשבתות הקרובות.\n' + foot);
+  const sh = reqNextShabbat_(alyParts_(alyNow_())), dates = reqCards_() ? reqDatesParts_(sh, reqCal_(sh), me.map(g => g.minyan)) : [];
+  const foot = 'לפני כל שבת שיש לקראתה בקשות או מועדים נשלח אליך סיכום.';
+  if (!rows.length) return reqSendLong_(from, ['אין כרגע בקשות לעלייה לשבתות הקרובות.'].concat(dates, [foot]));
   const parts = [];
   rows.forEach((r, i) => {
     if (!i || rows[i - 1].ymd !== r.ymd) parts.push(`*בקשות לעלייה · ${reqWhen_(r.label, r.ymd)}*`);
     parts.push(reqLine_(r));
   });
-  return reqSendLong_(from, parts.concat([foot]));
+  return reqSendLong_(from, parts.concat(dates, [foot]));
 }
 
 /** כמה חלקים בהודעה אחת, ואם היא ארוכה מדי: בכמה הודעות. */

@@ -420,6 +420,80 @@ function cardBar_(h) {
   return items ? cardParsha_(reqLabelOf_(items, shabbat)) : null;
 }
 
+// ---------- המועדים לקראת שבת אחת (הסיכום לגבאים ב-requests.gs) ----------
+
+const CARD_DAYS_ = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'];
+
+/**
+ * המתפללים שיש להם מועד לקראת השבת: [{ name, minyan, lines, last }], לפי הסדר בלשונית "תאריכים".
+ * יארצייט: חל בשבת עצמה או בששת הימים שאחריה. שבת בר מצווה: הפרשה של השבת, בכל שנה מגיל 13.
+ * label ריק = שם השבת לא ידוע, ואז רק יארצייטים. לא יוצר לשוניות ולא כותב כלום.
+ */
+function cardDue_(shabbatYmd, label) {
+  if (!cardReady_()) return [];
+  const people = cardTable_('people').rows, parts = cardParts_(cardParsha_(label)), out = [];
+  const week = Array.from({ length: 7 }, (_, i) => alyAddDays_(shabbatYmd, i));
+  let olim = null;
+  cardTable_('dates').rows.forEach(r => {
+    const line = r.get('סוג') === CARD_KIND_.yahr ? cardYahrLine_(r, week) : r.get('סוג') === CARD_KIND_.bar ? cardBarLine_(r, shabbatYmd, parts) : '';
+    if (!line) return;
+    const id = r.get('מספר מתפלל'), p = id ? people.find(x => x.get('מספר') === id) : null;
+    const name = (p && p.get('שם מלא')) || r.get('מתפלל') || 'בלי שם', key = p ? 'id' + id : alyKey_(name);
+    let e = out.find(x => x.key === key);
+    if (!e) {
+      olim = olim || alyPeople_();
+      out.push(e = { key, name: clean_(name, 80), minyan: p ? p.get('מניין') : '', lines: [], last: cardLast_(p ? [name, p.get('שם לעלייה')].concat(p.get('שמות נוספים').split(/[,\n]/)) : [name], olim) });
+    }
+    e.lines.push(line);
+  });
+  return out;
+}
+
+function cardYahrLine_(r, week) {
+  const h = cardHebParse_(r.get('תאריך עברי')), i = h ? week.findIndex(ymd => cardOnDay_(h, ymd)) : -1;
+  if (i < 0) return '';
+  const rel = r.get('קרבה');
+  return `🕯 יארצייט: ${clean_(r.get('של מי') || 'לא נכתב של מי', 80)}${rel ? ` (${clean_(rel, 40)})` : ''}, ${cardHebText_(h)}, ` +
+    (i ? `יום ${CARD_DAYS_[i - 1]} ${alyShort_(week[i])}` : 'בשבת עצמה') +
+    (h.m === 'אדר' && hebLeap_(hebOf_(week[i]).y) ? ". השנה מעוברת: לברר אם באדר א' או באדר ב'" : '');
+}
+
+/** האם התאריך העברי חל ביום הזה. "אדר" סתם בשנה מעוברת: בשני החודשים. ל' בחודש שהשנה אין בו 30 יום: א' בחודש שאחריו. */
+function cardOnDay_(h, ymd) {
+  const adar = /^אדר/, on = (d, m) => h.d === d && (h.m === m || (adar.test(h.m) && adar.test(m) && (h.m === 'אדר' || m === 'אדר')));
+  const t = hebOf_(ymd);
+  if (on(t.d, t.m)) return true;
+  const y = t.d === 1 ? hebOf_(alyAddDays_(ymd, -1)) : null;
+  return !!y && y.d === 29 && on(30, y.m);
+}
+
+/** פרשה מחוברת -> שתי הפרשות שבה. ריק -> []. */
+function cardParts_(p) {
+  const a = CARD_PARSHIYOT_.find(x => p.startsWith(x + ' ') && CARD_PARSHIYOT_.indexOf(p.slice(x.length + 1)) >= 0);
+  return a ? [a, p.slice(a.length + 1)] : p ? [p] : [];
+}
+
+function cardBarLine_(r, shabbatYmd, parts) {
+  if (!cardParts_(cardParsha_(r.get('פרשה'))).some(p => parts.indexOf(p) >= 0)) return '';
+  const birth = cardBirth_(r.get('תאריך לידה')), age = birth ? alyDaysBetween_(hebNth_(birth, 13), shabbatYmd) : 999;
+  if (age < -30) return '';                              // עוד לא הגיע לבר מצווה
+  const self = r.get('קרבה') === CARD_SELF_, haf = r.get('הפטרה');
+  return `📖 ${age <= 30 ? 'בר מצווה השנה' : 'שבת בר המצווה'}${self ? ' שלו' : `: ${clean_(r.get('של מי'), 80)} (${clean_(r.get('קרבה'), 40)})`}, פרשת ${cardParsha_(r.get('פרשה'))}` +
+    (haf ? `, הפטרה: ${clean_(haf, 80)}` : '') + (r.get('לבדיקה') === CARD_NOTE_.calc ? ' (הפרשה חושבה מתאריך הלידה ועוד לא אושרה)' : '');
+}
+
+/** העלייה האחרונה של מתפלל לפי השמות שבכרטיס. שם שנרשם קצת אחרת מוצג, כדי שהגבאי ישפוט. '' = אין רישום שלו. */
+function cardLast_(names, olim) {
+  let best = null;
+  names.map(n => alyWords_(alyKey_(n))).filter(w => w.length > 1).forEach(words => {
+    olim.filter(o => o.last && words.every(w => o.words.indexOf(w) >= 0)).forEach(o => {
+      const same = o.words.length === words.length;
+      if (!best || o.last.ymd > best.ymd || (o.last.ymd === best.ymd && same)) best = { ymd: o.last.ymd, label: o.last.label, as: same ? '' : o.name };
+    });
+  });
+  return best ? alyTitle_(best.label, best.ymd) + (best.as ? `, נרשם "${best.as}"` : '') : '';
+}
+
 // ---------- הלוח העברי (חישוב מקומי: תאריכי לידה לא נשלחים לשום שירות) ----------
 
 const HEB_M_ = ['תשרי', 'חשוון', 'כסלו', 'טבת', 'שבט', 'אדר', "אדר א'", "אדר ב'", 'ניסן', 'אייר', 'סיוון', 'תמוז', 'אב', 'אלול'];

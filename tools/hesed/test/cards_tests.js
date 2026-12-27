@@ -272,6 +272,70 @@ window.runCardsTests = function (pageCards) {
     check('the real page: the dates', d.length === 7 && d[0]['פרשה'] === 'נח' && d[0]['הפטרה'] === 'מחר חודש (ערב ראש חודש)' && d[1]['תאריך לידה'] === "ה' אדר א' תשע\"ד" && d[2]['של מי'] === 'לוי בן ראובן' && d[3]['קרבה'] === 'חתן' && d[4]['של מי'] === 'יעקב בן אברהם' && d[5]['קרבה'] === 'חם' && d[6]['תאריך עברי'] === 'ט"ו שבט' && d[6]['קרבה'] === 'אבא', d);
   }
 
+  // 9. The dates reach the gabbaim before Shabbat
+  fresh7();
+  const G1 = '972502220001', G2 = '972502220002', SH9 = '2027-01-16', A9 = "מניין א'", B9 = "מניין ב'";
+  const realNow = window.alyNow_, at9 = iso => { const x = new Date(iso); window.alyNow_ = () => x; return x; };
+  const cal9 = [{ date: '2027-01-09', category: 'parashat', hebrew: 'פרשת וארא' }, { date: SH9, category: 'parashat', hebrew: 'פרשת בא' }, { date: '2027-01-23', category: 'parashat', hebrew: 'פרשת בשלח' }];
+  __hebcalItems = cal9; __shabbatJson = null; forget(); props.setProperty('CARD_DATES_TOLD', '');
+  __books.aly1['גבאים']._data.push(['דוד כהן', G1, A9], ['יוסי ישראלי', G2, B9]);
+  const pt = cardTable_('people'), dt = cardTable_('dates');
+  const man = (id, name, minyan, o) => pt.add(Object.assign({ 'מספר': id, 'שם מלא': name, 'מניין': minyan }, o));
+  const yahr = (id, who, rel, heb) => dt.add({ 'מספר מתפלל': id, 'מתפלל': '', 'סוג': 'יארצייט', 'של מי': who, 'קרבה': rel, 'תאריך עברי': heb, 'מקור': 'טופס' });
+  const barm = (id, who, rel, parsha, birth, o) => dt.add(Object.assign({ 'מספר מתפלל': id, 'מתפלל': '', 'סוג': 'בר מצווה', 'של מי': who, 'קרבה': rel, 'פרשה': parsha, 'תאריך לידה': birth || '', 'מקור': 'טופס' }, o));
+  man('1', 'ראובן כהן', A9, { 'שם לעלייה': 'ראובן בן יעקב' }); man('2', 'שמעון לוי', B9); man('3', 'לוי ישראלי', 'משתנה', { 'שמות נוספים': 'לייבי ישראלי, לייבל ישראלי' }); man('4', 'דן גד', A9);
+  yahr('1', 'יעקב בן משה', 'אבא', 'י"א שבט'); yahr('1', 'רחל בת לאה', 'אמא', "ח' שבט"); yahr('1', 'משה בן דן', 'סבא', "ז' שבט"); yahr('2', 'יוסף בן דן', '', 'י"ד שבט');
+  barm('1', 'ראובן בן יעקב', 'המתפלל עצמו', 'בא', "ט' שבט תש\"ן", { 'הפטרה': 'מחר חודש' });
+  barm('2', 'יוסף בן שמעון', 'בן', 'חוקת', ''); barm('2', 'נועם בן שמעון', 'בן', 'בא', "ח' שבט תשפ\"ב"); barm('3', 'גד בן לוי', 'בן', 'בא', "ו' שבט תשע\"ד", { 'לבדיקה': CARD_NOTE_.calc }); barm('4', 'אשר בן נפתלי', 'חם', '');
+  const oleh = (ymd, label, what, name) => __books.aly1['עליות']._data.push(['1', ymd, label, A9, what, name, '', '', '']);
+  oleh('2026-12-26', 'פרשת ויחי', 'שלישי', 'הרב ראובן כהן'); oleh('2026-12-19', 'פרשת ויגש', 'כהן', 'ראובן כהן'); oleh('2027-01-02', 'פרשת שמות', 'גלילה', 'ראובן כהן'); oleh('2027-01-02', 'פרשת שמות', 'שישי', 'לייבי משה ישראלי');
+  at9('2027-01-14T19:00:00+02:00');
+  const due9 = cardDue_(SH9, 'פרשת בא'), of9 = n => due9.find(x => x.name === n) || { lines: [] };
+  check('due: a yahrzeit on Shabbat or in the six days after it, not the day before', of9('ראובן כהן').lines.length === 3 && !JSON.stringify(due9).includes('משה בן דן'), [hebOf_(SH9), due9]);
+  check('due: how a yahrzeit is written', of9('ראובן כהן').lines[0] === '🕯 יארצייט: יעקב בן משה (אבא), י"א שבט, יום שלישי 19.1' && of9('ראובן כהן').lines[1] === "🕯 יארצייט: רחל בת לאה (אמא), ח' שבט, בשבת עצמה" && of9('שמעון לוי').lines.join() === '🕯 יארצייט: יוסף בן דן, י"ד שבט, יום שישי 22.1', due9);
+  check('due: his own bar mitzvah Shabbat, with the haftara', of9('ראובן כהן').lines[2] === '📖 שבת בר המצווה שלו, פרשת בא, הפטרה: מחר חודש', due9);
+  check('due: a small child and another parsha are not shown', !/נועם|יוסף בן שמעון|אשר/.test(JSON.stringify(due9)) && due9.length === 3, due9);
+  check('due: a son who turns 13 now, with a parsha nobody approved', of9('לוי ישראלי').lines.join() === '📖 בר מצווה השנה: גד בן לוי (בן), פרשת בא (הפרשה חושבה מתאריך הלידה ועוד לא אושרה)', due9);
+  check('due: the last aliyah, by any name on the card; rolling the Torah is not an aliyah', of9('ראובן כהן').last === 'פרשת ויחי (26.12.26)' && of9('לוי ישראלי').last === 'פרשת שמות (2.1), נרשם "לייבי משה ישראלי"' && of9('שמעון לוי').last === '', due9);
+  check('due: with no name for the Shabbat only yahrzeits are shown', cardDue_(SH9, '').every(x => x.lines.every(l => l.startsWith('🕯'))) && cardDue_(SH9, '').length === 2, cardDue_(SH9, ''));
+  const on9 = (heb, ymd) => cardOnDay_(cardHebParse_(heb), ymd);
+  check('Adar: in a leap year plain Adar is shown in both, and Adar I and II only in their own', on9("ז' אדר", '2027-02-14') && on9("ז' אדר", '2027-03-16') && on9("ז' אדר א'", '2027-02-14') && !on9("ז' אדר א'", '2027-03-16') && !on9("ז' אדר ב'", '2027-02-14'), [hebOf_('2027-02-14'), hebOf_('2027-03-16')]);
+  const plain7 = hebNth_({ y: 5788, m: 'אדר', d: 7 }, 0);
+  check('Adar: in a plain year all of them are in Adar', ["ז' אדר", "ז' אדר א'", "ז' אדר ב'"].every(x => on9(x, plain7)), plain7);
+  const kis = [5780, 5781, 5782, 5783, 5784, 5785, 5786, 5787, 5788, 5789, 5790].map(y => { const n = hebMonths_(y).find(m => m[0] === 'כסלו')[1], first = hebNth_({ y, m: 'טבת', d: 1 }, 0); return [n, on9("ל' כסלו", first), on9("ל' כסלו", alyAddDays_(first, -1))]; });
+  check('the 30th of a month that has 29 days this year: the first of the next', kis.some(x => x[0] === 29) && kis.every(x => (x[0] === 29 ? x[1] && !x[2] : !x[1] && x[2])), kis);
+  check('a double parsha is found by either of its names, and the other way round', cardParts_('מטות מסעי').join() === 'מטות,מסעי' && cardParts_('לך לך').join() === 'לך לך' && cardParts_('כי תבוא').length === 1 && cardParts_('אחרי מות קדושים').join() === 'אחרי מות,קדושים' && !cardParts_('').length, 0);
+
+  const par9 = m => m.template.components[0].parameters.map(x => x.text), to9 = n => __sent.filter(x => x.to === n), txt9 = n => to9(n).map(m => m.text.body).join('\n\n');
+  __sent.length = 0;
+  check('dates: nothing before Thursday evening', reqTick_(at9('2027-01-13T12:00:00+02:00')) === 'quiet' && reqTick_(at9('2027-01-14T19:50:00+02:00')) === 'quiet' && !__sent.length, __sent);
+  check('dates: Thursday 20:00, with no request at all', reqTick_(at9('2027-01-14T20:00:00+02:00')) === 'done' && __sent.length === 2 && JSON.stringify(par9(to9(G1)[0])) === JSON.stringify(['דוד', 'פרשת בא (16.1)', A9, '4 מועדים מהכרטיסים']) && par9(to9(G2)[0])[3] === '2 מועדים מהכרטיסים', __sent.map(x => x.template && par9(x)));
+  check('dates: the clock does not create the requests tab', !__books.aly1['בקשות'], 0);
+  __sent.length = 0; yahr('4', 'נחום בן דן', '', "י' שבט");
+  check('dates: sent once, also when a card comes in afterwards', reqTick_(at9('2027-01-14T20:10:00+02:00')) === 'none' && reqTick_(at9('2027-01-15T09:00:00+02:00')) === 'none' && !__sent.length, __sent);
+  const tap9 = (from, payload) => doPost({ postData: { contents: JSON.stringify({ k: 'k123', payload: { entry: [{ changes: [{ value: { contacts: [], messages: [{ id: 'd' + Math.random(), from, type: 'button', button: { payload, text: 'x' } }] } }] }] } }) } }).text;
+  check('dates: the button shows them, with the new one', tap9(G1, 'r:show:' + SH9) === 'handled' && txt9(G1).startsWith('*מועדים מהכרטיסים · שבת פרשת בא (16.1)*\n\n*ראובן כהן*\n🕯 יארצייט: יעקב בן משה (אבא)') && /עלה לאחרונה: פרשת ויחי/.test(txt9(G1)) && txt9(G1).includes('*דן גד*') && !txt9(G1).includes('שמעון לוי') && txt9(G1).includes('אין בקשות לשבת הזו'), txt9(G1));
+  __sent.length = 0; tap9(G2, 'r:show:' + SH9);
+  check('dates: the other minyan sees its own, and who prays in both', txt9(G2).includes('*שמעון לוי*') && txt9(G2).includes('*לוי ישראלי*') && !txt9(G2).includes('ראובן כהן') && txt9(G2).includes('עלה לאחרונה: לא מצאתי ברישום'), txt9(G2));
+  __sent.length = 0; tap9('972503330009', 'r:show:' + SH9);
+  check('dates: only a gabbai sees them', /רק לגבאים/.test(txt9('972503330009')) && !/יארצייט/.test(txt9('972503330009')), txt9('972503330009'));
+  // together with a request, and a request that comes after the dates
+  props.setProperty('CARD_DATES_TOLD', ''); __sent.length = 0;
+  const ask9 = (id, mn) => reqTab_().appendRow([id, '', SH9, 'פרשת בא', mn, 'שמחה', 'דן לוי', '972503330002', 'דן בן משה', 'הולדת בת', 'פתוחה', '', '']);
+  ask9(1, A9);
+  check('one message for the requests and the dates', reqTick_(at9('2027-01-14T20:00:00+02:00')) === 'done' && to9(G1).length === 1 && par9(to9(G1)[0])[3] === 'בקשה אחת, 5 מועדים מהכרטיסים', __sent.map(par9));
+  __sent.length = 0; ask9(2, B9);
+  check('a request after the dates is an update, without the dates again', reqTick_(at9('2027-01-15T09:00:00+02:00')) === 'done' && __sent.length === 1 && par9(to9(G2)[0])[3] === 'בקשה חדשה אחת', __sent.map(par9));
+  props.setProperty('CARD_DATES_TOLD', ''); __sent.length = 0; __failFor[G1 + ':template'] = 132001;
+  reqTick_(at9('2027-01-15T09:10:00+02:00')); delete __failFor[G1 + ':template']; __sent.length = 0;
+  check('dates: a minyan whose send failed is tried again, the other is not', reqTick_(at9('2027-01-15T09:20:00+02:00')) === 'done' && __sent.length === 1 && to9(G1).length === 1, __sent.map(x => x.to));
+  const head9 = __books.aly1['תאריכים']._data[0], was9 = head9[2];
+  props.setProperty('CARD_DATES_TOLD', ''); head9[2] = 'אחר'; __sent.length = 0; ask9(3, A9);
+  const before9 = log().length;
+  check('a broken dates tab does not stop the requests, and is logged once', reqTick_(at9('2027-01-15T09:30:00+02:00')) === 'done' && par9(to9(G1)[0])[3] === 'בקשה חדשה אחת' && (reqTick_(at9('2027-01-15T09:40:00+02:00')), log().slice(before9).filter(r => r[2] === 'שגיאה במועדים מהכרטיסים').length === 1), log().slice(before9));
+  head9[2] = was9;
+  window.alyNow_ = realNow; props.setProperty('CARD_DATES_TOLD', '');
+
   props.setProperty('MEMBERS_SHEET_ID', ''); props.setProperty('CARDS_DONE_UNTIL', ''); props.setProperty('ALIYOT_SHEET_ID', '');
   __typedSheets = false; __hebcalItems = []; __triggers.length = 0; __sent.length = 0; forget();
   return results;
