@@ -57,6 +57,7 @@ window.runCardsTests = function () {
   check('"unknown" in several ways', ['לא ידוע', 'לא יודע', 'לא זוכר בדיוק', 'אני לא יודע', '', '?', '-', 'אין'].every(cardUnknown_) && !['נח', 'לך לך', 'ואתחנן'].some(cardUnknown_), 0);
 
   // 3. Setup
+  __typedSheets = true;
   __resetSheets(ALY_TABS_, 'aly1');
   __resetSheets({ a: ['גיליון1', ['שם מלא']], f: ['Form Responses 1', HEAD] }, 'form1');
   props.setProperty('ALIYOT_SHEET_ID', 'aly1');
@@ -81,6 +82,10 @@ window.runCardsTests = function () {
   let p = people()[0], d = dates();
   check('an old reply, from before the new questions, becomes one card', people().length === 1 && p['מספר'] === '1' && p['שם מלא'] === 'ראובן ישראלי' && p['טלפון'] === '0503330001' && p['מניין'] === "מניין ב'" && p['מייל'] === 'old@example.com' &&
     p['נשוי'] === '' && p['תאריך לידה'] === '' && p['עודכן מהטופס'] === '2026-10-31 22:04', p);
+  const raw = (n, h) => { const t = __books.aly1[n]._data; return t[1][t[0].indexOf(h)]; };
+  check('phone and dates are kept as text, with the leading 0', raw('מתפללים', 'טלפון') === '0503330001' && raw('תאריכים', 'תאריך לידה') === '1996-07-12' && raw('מתפללים', 'מספר') === '1', [raw('מתפללים', 'טלפון'), raw('תאריכים', 'תאריך לידה')]);
+  cell('מתפללים', 1, 'טלפון', 503330001); cardsSync();
+  check('a phone that lost its 0 gets it back', raw('מתפללים', 'טלפון') === '0503330001', raw('מתפללים', 'טלפון'));
   check('its dates: the son and the yahrzeit, linked by number', d.length === 2 && d.every(x => x['מספר מתפלל'] === '1' && x['מתפלל'] === 'ראובן ישראלי' && x['מקור'] === 'טופס'), d);
   check('no parsha: worked out from the birth date, and marked for checking', d[0]['סוג'] === 'בר מצווה' && d[0]['פרשה'] === 'מטות מסעי' && d[0]['תאריך לידה'] === '1996-07-12' && d[0]['תאריך עברי'] === 'כ"ה תמוז' && d[0]['לבדיקה'] === CARD_NOTE_.calc, d[0]);
   check('Hebcal is asked about a Shabbat, never about a birth date', __fetched.length === 1 && __fetched[0].includes('start=2009-07-18&end=2009-07-18') && !__fetched[0].includes('1996'), __fetched);
@@ -151,6 +156,11 @@ window.runCardsTests = function () {
   cell('תאריכים', d.length, 'לבדיקה', 'דיברתי איתו'); cardsSync(); d = dates();
   check('a note written by hand is not touched', d[d.length - 1]['לבדיקה'] === 'דיברתי איתו', d[d.length - 1]);
 
+  __maxRows = __books.aly1['מתפללים']._data.length;
+  reply({ 'חותמת זמן': new Date('2026-12-28T14:30:00+02:00'), 'שם מלא': 'זבולון לוי', 'טלפון נייד': '0503330009' });
+  cardsSync(); __maxRows = 0;
+  check('a full sheet gets another row', people().some(x => x['שם מלא'] === 'זבולון לוי'), log());
+
   // Columns moved around: read by heading
   const ppl = __books.aly1['מתפללים']._data;
   ppl.forEach(r => { while (r.length < CARD.people[1].length) r.push(''); r.reverse(); });
@@ -171,6 +181,6 @@ window.runCardsTests = function () {
   check('a birth date is read in the time zone of the responses sheet', people().find(x => x['שם מלא'] === 'דן לוי')['תאריך לידה'] === '1990-06-10', people().slice(-1));
 
   props.setProperty('MEMBERS_SHEET_ID', ''); props.setProperty('CARDS_DONE_UNTIL', ''); props.setProperty('ALIYOT_SHEET_ID', '');
-  __hebcalItems = []; __triggers.length = 0; __sent.length = 0; forget();
+  __typedSheets = false; __hebcalItems = []; __triggers.length = 0; __sent.length = 0; forget();
   return results;
 };

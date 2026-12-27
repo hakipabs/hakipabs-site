@@ -52,7 +52,7 @@ function setupCards() {
   ScriptApp.newTrigger('cardsSync').timeBased().everyDays(1).atHour(CARD.dailyHour).inTimezone(ALIYOT.tz).create();
   Logger.log('הלשוניות "%s" ו"%s" מוכנות, והקליטה מהטופס פעילה.', CARD.people[0], CARD.dates[0]);
   const r = cardSync_();
-  Logger.log('נקלטו עכשיו %s תשובות. לבדיקה בלשונית "%s": %s שורות.', r.read, CARD.dates[0], r.check);
+  Logger.log('נקלטו עכשיו %s תשובות. לבדיקה בלשונית "%s": %s שורות.', String(r.read), CARD.dates[0], String(r.check));
 }
 
 /** הטריגרים קוראים לזה. תקלה נרשמת ביומן, והתשובה שלא נקלטה תנוסה שוב בפעם הבאה. */
@@ -167,10 +167,16 @@ function cardTable_(key) {
   const rows = data.slice(1).map((vals, i) => ({
     row: i + 2,
     get: h => { const v = vals[head.indexOf(h)]; return v instanceof Date ? cardYmd_(v) : String(v == null ? '' : v).trim(); },
-    set: (h, v) => { const c = head.indexOf(h); if (String(vals[c] == null ? '' : vals[c]) !== String(v)) { sh.getRange(i + 2, c + 1).setValue(v); vals[c] = v; } },
+    set: (h, v) => { const c = head.indexOf(h); if (String(vals[c] == null ? '' : vals[c]) !== String(v)) { sh.getRange(i + 2, c + 1).setNumberFormat('@').setValue(v); vals[c] = v; } },
     empty: vals.every(v => v === '' || v == null),
   })).filter(r => !r.empty);
-  return { sh, rows, add: o => sh.appendRow(head.map(h => (h in o ? o[h] : ''))) };
+  // לא appendRow: הוא מפרש "050..." כמספר גם בעמודה שהוגדרה כטקסט, וה-0 נעלם
+  const add = o => {
+    const n = sh.getLastRow() + 1;
+    if (n > sh.getMaxRows()) sh.insertRowsAfter(n - 1, 1);
+    sh.getRange(n, 1, 1, head.length).setNumberFormat('@').setValues([head.map(h => (h in o ? o[h] : ''))]);
+  };
+  return { sh, rows, add };
 }
 
 /** מי בגיליון הוא האדם שמילא. אותו טלפון לבד לא מספיק: אב ובן יכולים לתת את הטלפון של הבית. */
@@ -215,10 +221,11 @@ function cardDates_(p, a) {
     'פרשה': d.parsha, 'תאריך לידה': d.birth, 'מקור': CARD_FORM_ }));
 }
 
-/** מי שנוסף ביד מקבל מספר, ומועד שנוסף ביד עם שם של מתפלל אחד בלבד מקבל את המספר שלו. */
+/** טלפון שאיבד את ה-0 שבהתחלה מקבל אותו בחזרה. מי שנוסף ביד מקבל מספר, ומועד שנוסף ביד עם שם של מתפלל אחד בלבד מקבל את המספר שלו. */
 function cardNumber_() {
   const people = cardTable_('people').rows.filter(r => r.get('שם מלא'));
   let next = cardNext_(people);
+  people.filter(r => /^[5-9]\d{8}$/.test(r.get('טלפון'))).forEach(r => r.set('טלפון', '0' + r.get('טלפון')));
   people.filter(r => !r.get('מספר')).forEach(r => r.set('מספר', String(next++)));
   cardTable_('dates').rows.filter(r => !r.get('מספר מתפלל') && r.get('מתפלל')).forEach(r => {
     const who = people.filter(p => alyKey_(p.get('שם מלא')) === alyKey_(r.get('מתפלל')));

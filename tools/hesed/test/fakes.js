@@ -2,19 +2,31 @@
 (function () {
   const sheets = {};
   function makeSheet(name) {
-    const data = [];
+    const data = [], text = new Set();       // text: cells formatted as plain text, as 'row,col'
+    // Like the real service: outside a plain-text cell, digits become a number ("050..." loses its 0) and yyyy-MM-dd a date.
+    // On only where a test asks for it (__typedSheets): the older tests compare the values as they were written
+    const typed = (row, col, v) => (!window.__typedSheets || typeof v !== 'string' || text.has(row + ',' + col) ? v :
+      /^\d{1,15}$/.test(v) ? Number(v) : /^\d{4}-\d\d-\d\d$/.test(v) ? new Date(v + 'T00:00:00+02:00') : v);
     const sh = {
       _data: data, name,
-      appendRow(r) { data.push(r.slice()); },
+      // appendRow parses its values even in a column formatted as text
+      appendRow(r) { data.push(r.map(v => typed(0, 0, v))); },
+      getLastRow: () => data.length,
+      getMaxRows: () => window.__maxRows || 1000,
+      insertRowsAfter: (row, n) => { window.__maxRows = Math.max(window.__maxRows || 1000, row + n); },
       setFrozenRows() {},
       deleteRow(r) { data.splice(r - 1, 1); },
       getDataRange() { return { getValues: () => data.map(r => r.slice()) }; },
       getRange(row, col, nr = 1, nc = 1) {
+        if (nr > 1 || nc > 1 || typeof row === 'number') { if (row + nr - 1 > sh.getMaxRows()) throw new Error('range outside the sheet'); }
         return {
-          setNumberFormat() {},   // getRange('C:C').setNumberFormat('@')
+          setNumberFormat(f) {   // getRange('C:C').setNumberFormat('@') is accepted and has no effect here
+            if (typeof row === 'number') for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) text[f === '@' ? 'add' : 'delete']((row + i) + ',' + (col + j));
+            return this;
+          },
           getValue: () => (data[row - 1] || [])[col - 1],
-          setValue: v => { while (data.length < row) data.push([]); data[row - 1][col - 1] = v; },
-          setValues: vals => { for (let i = 0; i < nr; i++) { while (data.length < row + i) data.push([]); for (let j = 0; j < nc; j++) data[row - 1 + i][col - 1 + j] = vals[i][j]; } },
+          setValue: v => { while (data.length < row) data.push([]); data[row - 1][col - 1] = typed(row, col, v); },
+          setValues: vals => { for (let i = 0; i < nr; i++) { while (data.length < row + i) data.push([]); for (let j = 0; j < nc; j++) data[row - 1 + i][col - 1 + j] = typed(row + i, col + j, vals[i][j]); } },
         };
       },
     };
