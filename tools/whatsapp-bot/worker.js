@@ -26,6 +26,7 @@ const VAAD_WA = '97286433865';   // המספר העסקי של הוועד (וו�
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === '/card') return cardForm_(request, env);
     if (request.method === 'GET') {
       // אימות חד-פעמי של מטא בעת שמירת ה-Webhook
       if (url.searchParams.has('hub.mode')) {
@@ -43,6 +44,41 @@ export default {
     return new Response('ok', { status: 200 });
   },
 };
+
+// ---------- העמוד "כרטיס מתפלל" באתר (card.html) ----------
+// העמוד שולח לכאן, ומכאן ל-Apps Script (cards.gs), כדי שהמפתח לא יופיע בעמוד. שום פרט לא נשמר כאן ולא נרשם ביומן.
+
+const CARD_ORIGINS_ = [SITE, 'https://www.hakipabs.org'];
+const CARD_MAX = 20000;                       // תווים
+const CARD_PER_IP = 20;                       // שליחות ב-10 דקות מאותה כתובת (בבית הכנסת כולם על אותה רשת)
+const cardHits_ = new Map();
+
+function cardAllowed_(ip) {
+  const now = Date.now(), hit = cardHits_.get(ip);
+  if (cardHits_.size > 1000) cardHits_.forEach((h, k) => { if (h.until <= now) cardHits_.delete(k); });
+  if (!hit || hit.until <= now) { cardHits_.set(ip, { n: 1, until: now + 10 * 60 * 1000 }); return true; }
+  return ++hit.n <= CARD_PER_IP;
+}
+
+async function cardForm_(request, env) {
+  const origin = request.headers.get('origin') || '';
+  const answer = (status, body) => new Response(body ? JSON.stringify(body) : null, { status, headers: Object.assign({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', vary: 'origin' },
+    CARD_ORIGINS_.includes(origin) ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } : {}) });
+  if (!CARD_ORIGINS_.includes(origin)) return answer(403, { ok: false, error: 'origin' });
+  if (request.method === 'OPTIONS') return answer(204);
+  if (request.method !== 'POST') return answer(405, { ok: false, error: 'method' });
+  if (!env.HESED_URL) return answer(503, { ok: false, error: 'off' });
+  if (!cardAllowed_(request.headers.get('cf-connecting-ip') || '')) return answer(429, { ok: false, error: 'busy' });
+  const raw = await request.text();
+  let card = null;
+  if (raw.length <= CARD_MAX) try { card = JSON.parse(raw); } catch (e) { /* נענה למטה */ }
+  if (!card || typeof card !== 'object') return answer(400, { ok: false, error: 'bad' });
+  if (card.website) return answer(200, { ok: true });   // שדה שמוסתר בעמוד: רק תוכנה ממלאת אותו
+  let res = null;
+  try { res = JSON.parse(await hesedCall_(env, { op: 'card', card }, 45000)); } catch (e) { console.log('card not saved'); }
+  if (!res || typeof res.ok !== 'boolean') return answer(502, { ok: false, error: 'down' });
+  return answer(res.ok ? 200 : res.error === 'busy' ? 429 : res.error === 'off' ? 503 : 400, res);
+}
 
 async function hmacHex_(secret, text) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);

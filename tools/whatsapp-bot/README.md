@@ -19,7 +19,7 @@
    - `PHONE_NUMBER_ID`: ממסך API Setup במטא.
    - `APP_SECRET`: App settings > Basic > App secret.
    - `FORWARD_URL`: כתובת ה-Web App של ה-Apps Script, עם `?key=` והמפתח של `makeRunKey` (אותו קישור של ההרצה מהטלפון).
-   - `HESED_URL` ו-`HESED_KEY` (רשות): מחברים את מערך החסד, ראו `tools/hesed/README.md`. בלעדיהם אין ניתוב לחסד.
+   - `HESED_URL` ו-`HESED_KEY` (רשות): מחברים את מערך החסד, ראו `tools/hesed/README.md`. בלעדיהם אין ניתוב לחסד, וגם העמוד "כרטיס מתפלל" באתר (`card.html`, הנתיב `/card`) לא שומר.
    - `ADMIN_KEY` (רשות): מחבר את עדכון האתר מוואטסאפ, ראו `tools/site-admin/README.md`. הכתובת נלקחת מ-`FORWARD_URL`, או מ-`ADMIN_URL` אם הוגדר.
 4. **Webhook במטא:** Callback URL = כתובת ה-Worker (`https://hakipa-wa.<החשבון>.workers.dev`), Verify token = אותה סיסמה > Verify and save. אחר כך ב-Webhook fields מסמנים **Subscribe** ליד `messages`.
 5. **מדיניות פרטיות:** `https://hakipabs.org/privacy.html` (App settings > Basic > Privacy policy URL).

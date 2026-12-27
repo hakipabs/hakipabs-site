@@ -4,7 +4,7 @@
 
 באותו פרויקט יושב גם רישום העליות של הגבאים (`aliyot.gs`): ראו [README-aliyot.md](README-aliyot.md).
 ושם גם הבקשות לעלייה לקראת שמחה או יארצייט (`requests.gs`): ראו [README-requests.md](README-requests.md).
-וכרטיסי המתפללים מהטופס (`cards.gs`): ראו [README-cards.md](README-cards.md).
+וכרטיסי המתפללים מהעמוד `card.html` באתר (`cards.gs`): ראו [README-cards.md](README-cards.md).
 
 ## איך זה מחובר
 

@@ -54,6 +54,37 @@ window.runWorkerTests = async function (workerSource) {
   const tplTap = (from, payload) => value(from, { type: 'button', button: { payload, text: 'x' } });
   const ltap = (from, id) => value(from, { type: 'interactive', interactive: { type: 'list_reply', list_reply: { id, title: 'x' } } });
 
+  // 0. The page "card.html": /card -> hesedCall_ -> cardIntake_
+  {
+    const cw = await load(), SITE_ = 'https://hakipabs.org', saved = [];
+    const real = window.cardIntake_;
+    window.cardIntake_ = c => { saved.push(c); return c.name === 'bad' ? { ok: false, error: 'bad', field: 'name' } : { ok: true }; };
+    const send = async (body, o = {}) => { const r = await run(cw, o.env || withHesed, new Request(url + 'card', { method: o.method || 'POST', body: (o.method || 'POST') === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+      headers: Object.assign({ 'content-type': 'application/json', 'x-origin': o.origin === undefined ? SITE_ : o.origin }, { 'cf-connecting-ip': o.ip || '1.1.1.1' }) })); return { status: r.status, cors: r.headers.get('access-control-allow-origin'), json: r.status === 204 ? null : JSON.parse(await r.text()) }; };
+    // a browser does not let a script set Origin, so the test puts it in x-origin and reads it from there
+    const get0 = Headers.prototype.get; Headers.prototype.get = function (k) { return get0.call(this, String(k).toLowerCase() === 'origin' ? 'x-origin' : k); };
+    let a = await send({ name: 'דן' });
+    check('card page: passed on with the key, and answered with the site as the allowed origin', a.status === 200 && a.json.ok && a.cors === SITE_ && saved.length === 1 && hesedCalls.slice(-1)[0].op === 'card' && hesedCalls.slice(-1)[0].k === 'k123', [a, hesedCalls]);
+    a = await send('', { method: 'OPTIONS' });
+    check('card page: the browser\'s question before sending', a.status === 204 && a.cors === SITE_, a);
+    a = await send({ name: 'דן' }, { origin: 'https://evil.example' });
+    check('card page: another site is refused', a.status === 403 && !a.cors && saved.length === 1, a);
+    a = await send({ name: 'דן', website: 'http://spam' });
+    check('card page: the hidden field catches a robot quietly', a.status === 200 && a.json.ok && saved.length === 1, a);
+    const junk = [await send('not json'), await send('5'), await send({ name: 'x'.repeat(20001) })];
+    check('card page: not a card, or too long', junk.every(x => x.status === 400) && saved.length === 1, junk);
+    a = await send({ name: 'bad' });
+    check('card page: a refused field comes back', a.status === 400 && a.json.field === 'name', a);
+    hesedDown = true; a = await send({ name: 'דן' }); hesedDown = false;
+    check('card page: the sheet is not reachable, and the page is told', a.status === 502 && a.json.error === 'down', a);
+    a = await send({ name: 'דן' }, { env: base });
+    check('card page: not connected yet', a.status === 503, a);
+    const many = []; for (let i = 0; i < 21; i++) many.push((await send({ name: 'דן' }, { ip: '2.2.2.2' })).status);
+    check('card page: too many from one address', many.slice(0, 20).every(x => x === 200) && many[20] === 429 && (await send({ name: 'דן' }, { ip: '3.3.3.3' })).status === 200, many);
+    check('card page: nothing is sent on WhatsApp', !workerSent.length, workerSent);
+    Headers.prototype.get = get0; window.cardIntake_ = real; reset();
+  }
+
   // 1. The door itself
   let w = await load();
   let res = await run(w, base, new Request(url + '?hub.mode=subscribe&hub.verify_token=vt&hub.challenge=12345'));

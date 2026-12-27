@@ -654,6 +654,9 @@ function alyKnown_(skipId) {
       });
     } catch (e) { alyLog_('', 'רשימת המתפללים לא נקראה', String(e)); }
   }
+  if (typeof cardNames_ === 'function') {                // כרטיסי המתפללים (cards.gs)
+    try { cardNames_().forEach(n => add(n, '')); } catch (e) { alyLog_('', 'כרטיסי המתפללים לא נקראו', String(e)); }
+  }
   alyRows_('ali').forEach(r => { if (String(r[0]) !== String(skipId)) add(r[5], String(r[0])); });
   // שם שנרשם רק בשבת אחת עוד לא "מוכר": אולי הוא עצמו שגיאת כתיב
   Object.keys(known).forEach(k => { if (!known[k].sure && Object.keys(known[k].weeks).length < 2) delete known[k]; });

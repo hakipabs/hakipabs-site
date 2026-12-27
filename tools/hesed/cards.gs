@@ -1,15 +1,18 @@
 /**
- * כרטיסי מתפללים: כל תשובה בטופס "כרטיס מתפלל" הופכת לשורה אחת בלשונית "מתפללים", ולשורה לכל מועד בלשונית "תאריכים".
+ * כרטיסי מתפללים: מה שמתפלל שולח בעמוד "כרטיס מתפלל" (card.html) הופך לשורה אחת בלשונית "מתפללים", ולשורה לכל מועד בלשונית "תאריכים".
+ * העמוד שולח ל-Worker (/card), וה-Worker מעביר לכאן דרך doPost: cardIntake_. גם הטופס הישן בגוגל עדיין נקלט: cardNew_.
  *
  * קובץ נוסף באותו פרויקט Apps Script של מערך החסד (File > + > Script, בשם cards), לצד aliyot.gs ו-requests.gs שהוא נשען עליהם.
- * הלשוניות נוצרות בגיליון הפרטי של העליות. הבוט עוד לא קורא אותן, ולכן אין כאן שינוי ב-Worker ואין צורך בגרסה חדשה של הפריסה.
+ * הלשוניות נוצרות בגיליון הפרטי של העליות. שינוי ב-cardIntake_ דורש גרסה חדשה של הפריסה.
  * בקוד הזה אין שמות, אין מספרים ואין מפתחות: הפרטים נשמרים רק בגיליון הפרטי.
  *
  * הקמה, פעם אחת: Script property בשם MEMBERS_SHEET_ID (המזהה של גיליון התשובות של הטופס), ואז להריץ setupCards.
- * מכאן זה רץ לבד: מיד כשמישהו ממלא את הטופס, ועוד פעם ביום.
+ * מכאן זה רץ לבד: מיד כשמישהו שולח, ועוד פעם ביום.
  *
  * תיקונים ידניים נשמרים. כל תשובה נקלטת פעם אחת (CARDS_DONE_UNTIL), ורק תשובה חדשה של אותו מתפלל מעדכנת את הכרטיס שלו:
- *   תשובה שהשאיר ריקה לא מוחקת את מה שכבר כתוב, ובלשונית "תאריכים" מוחלפות רק שורות שהמקור שלהן "טופס".
+ *   תשובה שהשאיר ריקה לא מוחקת את מה שכבר כתוב, ובלשונית "תאריכים" משתנות רק שורות שהמקור שלהן "טופס".
+ *   מועד שנשלח מהעמוד מעדכן את השורה של אותו אדם או מוסיף שורה, ואף פעם לא מוחק מועדים אחרים.
+ * תאריכי לידה נשמרים בעברית עם שנה, למשל ט"ו שבט תשמ"ה. מי שמתקן ביד יכול לכתוב גם תאריך לועזי.
  *   "שמות נוספים" ו"הערות הוועד" הן עמודות ידניות. הטופס אף פעם לא נוגע בהן.
  * העמודות נקראות לפי הכותרת, כך שאפשר לסדר אותן מחדש ולהוסיף עמודות. את הכותרות עצמן לא משנים.
  */
@@ -17,20 +20,25 @@
 const CARD = {
   people: ['מתפללים', ['מספר', 'שם מלא', 'שם לעלייה', 'כהן/לוי/ישראל', 'טלפון', 'מייל', 'מניין', 'נוכחות', 'חבר עמותה', 'תאריך לידה',
     'נשוי', 'שם האישה', 'שם האישה לברכה', 'תאריך לידה של האישה', 'הודעה לגבאים', 'שמות נוספים', 'הערות הוועד', 'עודכן מהטופס']],
-  dates: ['תאריכים', ['מספר מתפלל', 'מתפלל', 'סוג', 'של מי', 'קרבה', 'תאריך עברי', 'פרשה', 'תאריך לידה', 'מקור', 'לבדיקה']],
+  dates: ['תאריכים', ['מספר מתפלל', 'מתפלל', 'סוג', 'של מי', 'קרבה', 'תאריך עברי', 'פרשה', 'הפטרה', 'תאריך לידה', 'מקור', 'לבדיקה']],
+  added: { dates: ['הפטרה'] },   // עמודות שנוספו אחרי ההתקנה הראשונה: setupCards מוסיפה אותן בסוף הלשונית
   sons: 10,                   // כמו בטופס
   yahrzeits: 8,
+  maxRows: 15,                // בעמוד: עד כמה בנים, ועד כמה יארצייטים, בשליחה אחת
+  perHour: 200,               // הכתובת פתוחה לכולם: מעל זה העמוד מבקש לנסות מאוחר יותר
   maxText: 300,
   dailyHour: 4,
 };
 const CARD_KIND_ = { bar: 'בר מצווה', yahr: 'יארצייט' };
-const CARD_FORM_ = 'טופס';    // הערך בעמודה "מקור" של שורה שהגיעה מהטופס
+const CARD_FORM_ = 'טופס';    // הערך בעמודה "מקור" של שורה שהגיעה מהמתפלל, מהעמוד או מהטופס הישן
+const CARD_SELF_ = 'המתפלל עצמו';
 const CARD_NOTE_ = {
   calc: 'הפרשה חושבה מתאריך הלידה. לאשר עם המתפלל, ואז למחוק את ההערה הזו',
   parsha: 'אין פרשה בשם הזה. לתקן, או למחוק כדי שתחושב מתאריך הלידה',
   noParsha: 'חסרה פרשה, וגם תאריך לידה לחשב ממנו',
   holiday: 'לפי תאריך הלידה, שבת בר המצווה הייתה בחג ואין לה פרשה. לברר ולכתוב פרשה',
   later: 'הפרשה עוד לא חושבה (אין תשובה מ-Hebcal). תהיה בדיקה נוספת מחר',
+  birth: 'חסרה פרשה, ואת תאריך הלידה לא הצלחתי לקרוא. לכתוב אותו עם שנה, למשל ט"ו שבט תשמ"ה',
   heb: 'לא הצלחתי לקרוא את התאריך העברי. לכתוב יום וחודש, למשל ט"ו שבט',
 };
 
@@ -46,7 +54,7 @@ const CARD_Q_ = {
 
 function setupCards() {
   cardSource_();                                        // עוצר כאן אם אין MEMBERS_SHEET_ID או שאין בו לשונית תשובות
-  cardTab_('people'); cardTab_('dates');
+  cardTab_('people'); cardTab_('dates'); cardUpgrade_();
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'cardsSync').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('cardsSync').forSpreadsheet(props_('MEMBERS_SHEET_ID')).onFormSubmit().create();
   ScriptApp.newTrigger('cardsSync').timeBased().everyDays(1).atHour(CARD.dailyHour).inTimezone(ALIYOT.tz).create();
@@ -63,25 +71,140 @@ function cardsSync() {
 
 function cardSync_() {
   const fresh = cardNew_();
-  // הפרשות מחושבות לפני הנעילה: הפנייה ל-Hebcal לא תעכב גבאי ששומר רישום באותו רגע
-  const calc = {};
-  const want = birth => { if (birth && !(birth in calc)) calc[birth] = cardBar_(birth); };
-  fresh.forEach(a => a.dates.forEach(d => { if (d.kind === CARD_KIND_.bar && !d.parsha) want(d.birth); }));
-  cardTable_('dates').rows.forEach(r => { if (r.get('סוג') === CARD_KIND_.bar && !r.get('פרשה')) want(cardYmd_(r.get('תאריך לידה'))); });
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    fresh.forEach(a => {
-      const p = cardPerson_(a);
-      cardDates_(p, a);
-      PropertiesService.getScriptProperties().setProperty('CARDS_DONE_UNTIL', String(a.at));   // רק אחרי שהכול נכתב
-    });
-    cardNumber_();
-    return { read: fresh.length, check: cardCheck_(calc) };
-  } finally { lock.releaseLock(); }
+  return { read: fresh.length, check: cardSave_(fresh) };
 }
 
-// ---------- מהטופס ----------
+/** שומר תשובות (מהעמוד או מהטופס הישן), ואחר כך משלים פרשות והערות "לבדיקה" בכל הלשונית. מחזיר כמה שורות מחכות לבדיקה. */
+function cardSave_(list) {
+  const locked = run => { const lock = LockService.getScriptLock(); lock.waitLock(20000); try { return run(); } finally { lock.releaseLock(); } };
+  locked(() => {
+    list.forEach(a => {
+      const p = cardPerson_(a);
+      if (a.part) cardMerge_(p, a);
+      else {
+        cardDates_(p, a);
+        PropertiesService.getScriptProperties().setProperty('CARDS_DONE_UNTIL', String(a.at));   // רק אחרי שהכול נכתב
+      }
+    });
+    cardNumber_();
+  });
+  try {
+    // הפרשות מחושבות בלי נעילה: הפנייה ל-Hebcal לא תעכב גבאי ששומר רישום באותו רגע
+    const calc = {};
+    cardTable_('dates').rows.forEach(r => {
+      const birth = r.get('תאריך לידה'), h = r.get('סוג') === CARD_KIND_.bar && !r.get('פרשה') && !(birth in calc) ? cardBirth_(birth) : null;
+      if (h) calc[birth] = cardBar_(h);
+    });
+    return locked(() => cardCheck_(calc));
+  } catch (e) {
+    if (!list.some(a => a.part)) throw e;
+    alyLog_('', 'שגיאה בבדיקת התאריכים', String((e && e.stack) || e));   // הפרטים כבר נשמרו: המתפלל לא צריך לשלוח שוב
+    return 0;
+  }
+}
+
+// ---------- מהעמוד באתר (card.html), דרך ה-Worker ----------
+
+const CARD_PICK_ = { tribe: ['כהן', 'לוי', 'ישראל'], minyan: ["מניין א'", "מניין ב'", 'משתנה'], attend: ['כמעט כל שבת', 'לפעמים', 'לעיתים רחוקות'],
+  assoc: ['כן', 'ההורים חברים', 'לא'], married: ['כן', 'לא'] };
+
+/** { ok: true }, או { ok: false, error: 'bad' (עם field) / 'busy' / 'off' }. התשובה לא מגלה אם כבר יש כרטיס. */
+function cardIntake_(card) {
+  if (!props_('ALIYOT_SHEET_ID')) return { ok: false, error: 'off' };
+  const a = cardRead_(card);
+  if (a.bad) return { ok: false, error: 'bad', field: a.bad };
+  const cache = CacheService.getScriptCache(), hour = 'card:' + Utilities.formatDate(new Date(), ALIYOT.tz, 'yyyy-MM-dd HH'), n = Number(cache.get(hour)) || 0;
+  if (n >= CARD.perHour) return { ok: false, error: 'busy' };
+  cache.put(hour, String(n + 1), 3600);
+  cardSave_([a]);
+  alyLog_(a.phone, 'כרטיס מתפלל נשמר מהאתר', a.part === 'me' ? 'הפרטים שלי' : 'מועדים');
+  return { ok: true };
+}
+
+/** בודק ומנקה את מה שהגיע מהעמוד. הכתובת פתוחה לכולם, ולכן כאן לא סומכים על הבדיקות של העמוד. bad = השדה הראשון שלא תקין. */
+function cardRead_(c) {
+  c = c && typeof c === 'object' ? c : {};
+  const txt = (v, max) => reqSafe_(typeof v === 'string' ? v : '', max || 80);
+  const list = v => (Array.isArray(v) ? v : []).map(x => (x && typeof x === 'object' ? x : {}));
+  const a = { at: Date.now(), part: ['me', 'dates'].indexOf(c.part) >= 0 ? c.part : '', name: txt(c.name), phone: phoneKey_(txt(c.phone, 20)), dates: [] };
+  const no = field => ({ bad: field });
+  if (!a.part) return no('part');
+  if (alyKey_(a.name).length < 2) return no('name');
+  if (!/^(9725\d{8}|972[2-46-9]\d{7,8}|(?!972)[1-9]\d{9,14})$/.test(a.phone)) return no('phone');
+  if (c.consent !== true) return no('consent');
+  const bar = (who, rel, x, h) => ({ kind: CARD_KIND_.bar, who, rel, parsha: cardParsha_(txt(x.parsha)), haftara: txt(x.haftara),
+    birth: h ? cardBirthText_(h) : '', heb: h ? cardHebText_(h) : '' });
+  if (a.part === 'me') {
+    for (const k of Object.keys(CARD_PICK_)) { a[k] = CARD_PICK_[k].indexOf(c[k]) >= 0 ? c[k] : ''; if (!a[k]) return no(k); }
+    a.aliya = txt(c.aliya); a.mail = txt(c.mail); a.note = txt(c.note, CARD.maxText);
+    if (!a.aliya) return no('aliya');
+    if (a.mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.mail)) return no('mail');
+    const h = cardDay_(c.birth, true);
+    if (!h) return no('birth');
+    a.birth = cardBirthText_(h);
+    if (a.married === 'כן') {
+      a.wife = txt(c.wife); a.wifeBless = txt(c.wifeBless);
+      if (!a.wife) return no('wife');
+      if (!a.wifeBless) return no('wifeBless');
+      const w = c.wifeBirth ? cardDay_(c.wifeBirth, true) : null;
+      if (c.wifeBirth && !w) return no('wifeBirth');
+      a.wifeBirth = w ? cardBirthText_(w) : '';
+    }
+    a.dates.push(bar(a.aliya, CARD_SELF_, {}, h));
+    return a;
+  }
+  const sons = list(c.sons), yahr = list(c.yahrzeits);
+  if (sons.length > CARD.maxRows) return no('sons');
+  if (yahr.length > CARD.maxRows) return no('yahrzeits');
+  const own = bar('', CARD_SELF_, c.own && typeof c.own === 'object' ? c.own : {}, null);
+  if (own.parsha || own.haftara) a.dates.push(own);
+  for (const x of sons) {
+    const who = txt(x.name), h = cardDay_(x.birth, true);
+    if (!who || !h) return no('sons');
+    a.dates.push(bar(who, 'בן', x, h));
+  }
+  for (const x of yahr) {
+    const who = txt(x.name), h = cardDay_(x.day, false);
+    if (!who || !h) return no('yahrzeits');
+    a.dates.push({ kind: CARD_KIND_.yahr, who, rel: txt(x.rel, 40), parsha: '', haftara: '', birth: '', heb: cardHebText_(h) });
+  }
+  return a.dates.length ? a : no('empty');
+}
+
+/** { d, m, y } מהעמוד -> תאריך עברי שקיים בלוח ולא בעתיד, או null. */
+function cardDay_(v, withYear) {
+  const h = v && typeof v === 'object' ? { d: Number(v.d), m: String(v.m || ''), y: Number(v.y) } : null;
+  if (!h || !Number.isInteger(h.d) || HEB_M_.indexOf(h.m) < 0) return null;
+  if (!withYear) return cardHebParse_(cardHebText_(h));
+  return hebValid_(h) && h.y >= 5600 && hebNth_(h, 0) <= cardYmd_(new Date()) ? h : null;
+}
+
+/** המועדים שנשלחו מהעמוד: שורה קיימת של אותו אדם מתעדכנת, אחרת נוספת שורה. מה שלא נשלח הפעם נשאר. */
+function cardMerge_(p, a) {
+  const t = cardTable_('dates'), mine = t.rows.filter(r => r.get('מספר מתפלל') === p.id && r.get('מקור') === CARD_FORM_);
+  a.dates.forEach(d => {
+    const self = d.rel === CARD_SELF_, birth = d.birth || (self ? p.birth : ''), h = self && !d.heb && birth ? cardBirth_(birth) : null;
+    const v = { 'של מי': d.who || p.aliya || p.name, 'קרבה': d.rel, 'תאריך עברי': d.heb || (h ? cardHebText_(h) : ''), 'פרשה': d.parsha, 'הפטרה': d.haftara, 'תאריך לידה': birth };
+    const old = mine.find(r => r.get('סוג') === d.kind && (self ? r.get('קרבה') === CARD_SELF_ : r.get('קרבה') !== CARD_SELF_ && alyKey_(r.get('של מי')) === alyKey_(d.who)));
+    if (!old) return t.add(Object.assign({ 'מספר מתפלל': p.id, 'מתפלל': p.name, 'סוג': d.kind, 'מקור': CARD_FORM_ }, v));
+    // פרשה שחושבה מתאריך לידה אחר, או שהמתפלל כתב עכשיו פרשה בעצמו: ההערה הישנה כבר לא נכונה
+    const calc = old.get('לבדיקה') === CARD_NOTE_.calc;
+    if (calc && (d.parsha || (birth && birth !== old.get('תאריך לידה')))) { old.set('לבדיקה', ''); old.set('פרשה', ''); }
+    Object.keys(v).forEach(k => { if (v[k] !== '') old.set(k, v[k]); });
+  });
+}
+
+/** השמות שבכרטיסים, לזיהוי שגיאות כתיב ברישום העליות (alyKnown_ ב-aliyot.gs). לא יוצר לשוניות. */
+function cardNames_() {
+  if (!cardReady_()) return [];
+  const out = [];
+  cardTable_('people').rows.forEach(r => out.push(r.get('שם מלא'), r.get('שם לעלייה')));
+  cardTable_('dates').rows.filter(r => r.get('סוג') === CARD_KIND_.bar).forEach(r => out.push(r.get('של מי')));
+  return out.filter(Boolean);
+}
+function cardReady_() { const ss = alySs_(); return ['people', 'dates'].every(k => ss.getSheetByName(CARD[k][0])); }
+
+// ---------- מהטופס הישן בגוגל ----------
 
 /** לשונית התשובות של הטופס: זו שיש בה גם "שם מלא" וגם חותמת זמן. */
 function cardSource_() {
@@ -106,7 +229,7 @@ function cardNew_() {
     return i === undefined ? '' : row[i];
   };
   const txt = (row, re, max) => reqSafe_(get(row, re), max || CARD.maxText);
-  const day = (row, re) => cardYmd_(get(row, re), src.tz);
+  const day = (row, re) => { const ymd = cardYmd_(get(row, re), src.tz); return ymd ? cardBirthText_(hebOf_(ymd)) : ''; };
   return src.rows.map(row => {
     const at = get(row, CARD_Q_.at), a = { at: at instanceof Date ? at.getTime() : 0, name: txt(row, CARD_Q_.name, 80) };
     if (!a.name || a.at <= done) return null;
@@ -117,9 +240,9 @@ function cardNew_() {
     a.dates = [];
     const bar = (who, rel, said, birth) => {
       const parsha = cardUnknown_(said) ? '' : cardParsha_(said) || said;
-      if (parsha || birth) a.dates.push({ kind: CARD_KIND_.bar, who, rel, birth, parsha, heb: birth ? cardHebText_(hebOf_(birth)) : '' });
+      if (parsha || birth) a.dates.push({ kind: CARD_KIND_.bar, who, rel, birth, parsha, heb: birth ? cardHebText_(cardBirth_(birth)) : '' });
     };
-    bar(a.aliya || a.name, 'המתפלל עצמו', txt(row, CARD_Q_.bar, 60), a.birth);
+    bar(a.aliya || a.name, CARD_SELF_, txt(row, CARD_Q_.bar, 60), a.birth);
     for (let i = 1; i <= CARD.sons; i++) {
       const q = s => new RegExp(`^בן ${i}: ${s}`), who = txt(row, q('שם'), 80);
       if (who) bar(who, 'בן', txt(row, q('פרשת'), 60), day(row, q('תאריך לידה')));
@@ -157,6 +280,15 @@ function cardTab_(key) {
   sh.appendRow(head);
   sh.setFrozenRows(1);
   return sh;
+}
+
+/** מוסיף בסוף הלשונית עמודה חדשה שעוד אין בה. שאר הכותרות נבדקות ב-cardTable_ ולא מתוקנות לבד. */
+function cardUpgrade_() {
+  Object.keys(CARD.added).forEach(key => {
+    const sh = cardTab_(key), head = (sh.getDataRange().getValues()[0] || []).map(h => String(h).trim());
+    let n = head.length;
+    CARD.added[key].filter(h => head.indexOf(h) < 0).forEach(h => sh.getRange(1, ++n).setNumberFormat('@').setValue(h));
+  });
 }
 
 /** לשונית שלמה, לפי כותרות. כותרת שנמחקה או ששמה שונה עוצרת את הקליטה: עדיף מלכתוב בעמודה הלא נכונה. */
@@ -200,19 +332,21 @@ function cardPerson_(a) {
     'נוכחות': a.attend, 'חבר עמותה': a.assoc, 'תאריך לידה': a.birth, 'נשוי': a.married, 'שם האישה': a.wife, 'שם האישה לברכה': a.wifeBless,
     'תאריך לידה של האישה': a.wifeBirth, 'הודעה לגבאים': a.note,
     'עודכן מהטופס': Utilities.formatDate(new Date(a.at), ALIYOT.tz, 'yyyy-MM-dd HH:mm') };
+  Object.keys(v).forEach(h => { if (!v[h]) delete v[h]; });                  // מה שלא נענה לא מוחק
   if (!old) {
     const id = String(cardNext_(t.rows));
     t.add(Object.assign({ 'מספר': id }, v));
-    return { id, name: a.name };
+    return { id, name: a.name, aliya: a.aliya || '', birth: a.birth || '' };
   }
   const id = old.get('מספר') || String(cardNext_(t.rows));
   old.set('מספר', id);
-  Object.keys(v).forEach(h => { if (v[h] !== '') old.set(h, v[h]); });
+  if (a.part === 'dates') delete v['שם מלא'];                                // במועדים השם רק מזהה את הכרטיס
+  Object.keys(v).forEach(h => old.set(h, v[h]));
   if (a.married === 'לא') ['שם האישה', 'שם האישה לברכה', 'תאריך לידה של האישה'].forEach(h => old.set(h, ''));
-  return { id, name: a.name };
+  return { id, name: old.get('שם מלא'), aliya: old.get('שם לעלייה'), birth: old.get('תאריך לידה') };
 }
 
-/** המועדים של אדם אחד. שורות מהטופס מוחלפות בתשובה החדשה; שורות שנוספו ביד נשארות. */
+/** המועדים של אדם אחד, מהטופס הישן. שורות מהטופס מוחלפות בתשובה החדשה; שורות שנוספו ביד נשארות. */
 function cardDates_(p, a) {
   const t = cardTable_('dates');
   t.rows.filter(r => r.get('מספר מתפלל') === p.id && r.get('מקור') === CARD_FORM_).map(r => r.row).sort((x, y) => y - x)   // מלמטה למעלה
@@ -240,11 +374,11 @@ function cardCheck_(calc) {
     let note = '';
     if (r.get('סוג') === CARD_KIND_.yahr) note = cardHebParse_(r.get('תאריך עברי')) ? '' : CARD_NOTE_.heb;
     else if (r.get('סוג') === CARD_KIND_.bar) {
-      const birth = cardYmd_(r.get('תאריך לידה'));
+      const birth = r.get('תאריך לידה');
       if (r.get('פרשה')) {
         if (!cardParsha_(r.get('פרשה'))) note = CARD_NOTE_.parsha;
         else if (r.get('לבדיקה') === CARD_NOTE_.calc) note = CARD_NOTE_.calc;              // נשארת עד שמוחקים אותה ביד
-      } else if (!birth) note = CARD_NOTE_.noParsha;
+      } else if (!cardBirth_(birth)) note = birth ? CARD_NOTE_.birth : CARD_NOTE_.noParsha;
       else if (calc[birth]) { r.set('פרשה', calc[birth]); note = CARD_NOTE_.calc; }
       else note = calc[birth] === '' ? CARD_NOTE_.holiday : CARD_NOTE_.later;
     }
@@ -275,11 +409,11 @@ function cardParsha_(text) {
 function cardUnknown_(text) { return /^(?:אני )?(?:(?:לא|אין)(?: |$).*|[^\u05D0-\u05EAa-zA-Z]*)$/.test(String(text || '').trim()); }
 
 /**
- * פרשת השבת של בר המצווה לפי תאריך הלידה: יום ההולדת העברי ה-13, והשבת שבו או מיד אחריו. '' = שבת של חג, null = אין תשובה מ-Hebcal.
- * לידה אחרי השקיעה מזיזה את היום באחד, ולפעמים את השבת. בגלל זה השורה מסומנת "לבדיקה".
+ * פרשת השבת של בר המצווה לפי תאריך הלידה העברי: יום ההולדת העברי ה-13, והשבת שבו או מיד אחריו. '' = שבת של חג, null = אין תשובה מ-Hebcal.
+ * לא כולם חגגו בשבת הזו, ומי שמילא תאריך לועזי אולי נולד אחרי השקיעה. בגלל זה השורה מסומנת "לבדיקה".
  */
-function cardBar_(birth) {
-  const day = hebNth_(hebOf_(birth), 13), shabbat = alyAddDays_(day, 6 - alyDow_(day));
+function cardBar_(h) {
+  const day = hebNth_(h, 13), shabbat = alyAddDays_(day, 6 - alyDow_(day));
   const items = reqHebcal_(shabbat, shabbat);
   return items ? cardParsha_(reqLabelOf_(items, shabbat)) : null;
 }
@@ -321,22 +455,53 @@ function hebNth_(h, n) {
   return new Date((at + h.d - 1) * 86400000).toISOString().slice(0, 10);
 }
 
+/** התאריך קיים בלוח של אותה שנה: אדר א' רק בשנה מעוברת, ל' בחשוון רק בשנה שלמה. */
+function hebValid_(h) {
+  const m = Number.isInteger(h.y) && h.y > 5000 && h.y < 6000 ? hebMonths_(h.y).find(x => x[0] === h.m) : null;
+  return !!m && h.d >= 1 && h.d <= m[1];
+}
+
+/** 5745 -> תשמ"ה */
+function hebYearText_(y) {
+  let n = y % 1000, s = '';
+  [[400, 'ת'], [300, 'ש'], [200, 'ר'], [100, 'ק'], [90, 'צ'], [80, 'פ'], [70, 'ע'], [60, 'ס'], [50, 'נ'], [40, 'מ'], [30, 'ל'], [20, 'כ'], [15, 'טו'], [16, 'טז'], [10, 'י'],
+    [9, 'ט'], [8, 'ח'], [7, 'ז'], [6, 'ו'], [5, 'ה'], [4, 'ד'], [3, 'ג'], [2, 'ב'], [1, 'א']]
+    .forEach(([v, c]) => { while (n >= v && (c.length === 1 || n === v)) { s += c; n -= v; } });
+  s = s.replace(/[כמנ]$/, c => ({ כ: 'ך', מ: 'ם', נ: 'ן' }[c]));
+  return s.length > 1 ? s.slice(0, -1) + '"' + s.slice(-1) : s + "'";
+}
+/** תשמה, התשמה, 5745 -> 5745 (אחרי שהוסרו הגרשיים) */
+function hebYearParse_(t) {
+  if (/^\d+$/.test(t)) return Number(t);
+  const val = { א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9, י: 10, כ: 20, ך: 20, ל: 30, מ: 40, ם: 40, נ: 50, ן: 50, ס: 60, ע: 70, פ: 80, ף: 80, צ: 90, ץ: 90, ק: 100, ר: 200, ש: 300, ת: 400 };
+  return 5000 + t.replace(/^ה(?=ת)/, '').split('').reduce((n, c) => n + (val[c] || 0), 0);
+}
+const cardBirthText_ = h => cardHebText_(h) + ' ' + hebYearText_(h.y);
+/** תאריך לידה מהגיליון: עברי עם שנה, או לועזי -> { y, m, d }. null = חסר, בלי שנה, או לא קיים בלוח. */
+function cardBirth_(text) {
+  const ymd = cardYmd_(text);
+  if (ymd) return hebOf_(ymd);
+  const h = cardHebParse_(text);
+  return h && h.y && hebValid_(h) ? h : null;
+}
+
 function cardHebText_(h) {
   const g = h.d === 15 ? 'טו' : h.d === 16 ? 'טז' : ['', 'י', 'כ', 'ל'][Math.floor(h.d / 10)] + ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'][h.d % 10];
   return (g.length > 1 ? g[0] + '"' + g[1] : g + "'") + ' ' + h.m;
 }
 
-/** "ט"ו בשבט", "15 שבט תשפ"ד", "כ"ג באדר ב'" -> { d, m }. null = לא מובן, או יום שלא קיים בחודש הזה. */
+/** "ט"ו בשבט", "15 שבט תשפ"ד", "כ"ג באדר ב'" -> { d, m }, ועם שנה גם y. null = לא מובן, או יום שלא קיים בחודש הזה. */
 function cardHebParse_(text) {
   const t = String(text || '').replace(/[\u0591-\u05BD\u05BF-\u05C7]/g, '').replace(/["'`\u05F3\u05F4\u2019\u201D]/g, '').replace(/[^\u05D0-\u05EA0-9]+/g, ' ').trim();
   const m = t.match(/^(\d{1,2}|[א-ל]{1,2}|טו|טז) (?:לחודש |לחדש )?(.+)$/);
   if (!m) return null;
   const val = { א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9, י: 10, כ: 20, ל: 30 };
   const c = m[1], d = /^\d/.test(c) ? Number(c) : c.length === 1 ? val[c] : c === 'טו' ? 15 : c === 'טז' ? 16 : val[c[0]] >= 10 && val[c[1]] < 10 ? val[c[0]] + val[c[1]] : 0;
+  const yr = m[2].match(/ (ה?ת[א-ת]{1,4}|5\d{3})$/), y = yr ? { y: hebYearParse_(yr[1]) } : {};
   const name = m[2].replace(/ (?:ה?ת[א-ת]{1,4}|5\d{3})$/, '').replace(/^[בל](?=[א-ת]{2})/, '');
   const mo = [[/^תשרי$/, 'תשרי'], [/^(מר)?חשו?ון$/, 'חשוון'], [/^כסליו$|^כסלו$/, 'כסלו'], [/^טבת$/, 'טבת'], [/^שבט$/, 'שבט'], [/^אדר$/, 'אדר'],
     [/^אדר (א|ראשון)$/, "אדר א'"], [/^אדר (ב|שני)$/, "אדר ב'"], [/^ניסן$/, 'ניסן'], [/^איי?ר$/, 'אייר'], [/^סיוו?ן$/, 'סיוון'], [/^תמוז$/, 'תמוז'],
     [/^(מנחם )?אב$/, 'אב'], [/^אלול$/, 'אלול']].find(([re]) => re.test(name));
   if (!mo || d < 1 || d > 30) return null;
-  return d === 30 && ['טבת', 'אדר', "אדר ב'", 'אייר', 'תמוז', 'אלול'].indexOf(mo[1]) >= 0 ? null : { d, m: mo[1] };
+  return d === 30 && ['טבת', 'אדר', "אדר ב'", 'אייר', 'תמוז', 'אלול'].indexOf(mo[1]) >= 0 ? null : Object.assign({ d, m: mo[1] }, y);
 }

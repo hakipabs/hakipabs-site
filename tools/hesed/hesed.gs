@@ -88,6 +88,9 @@ function doPost(e) {
         gabbaim: typeof alyGabbaiKeys_ === 'function' ? alyGabbaiKeys_(key) : [],
         requesters: req ? reqActiveKeys_(key) : [], requests: req && !!props_('ALIYOT_SHEET_ID') }));
     }
+    if (body.op === 'card') {                             // העמוד "כרטיס מתפלל" באתר (cards.gs)
+      return out_(JSON.stringify(typeof cardIntake_ === 'function' ? cardIntake_(body.card) : { ok: false, error: 'off' }));
+    }
     return out_(handleWebhook_(body.payload) ? 'handled' : 'skip');
   } catch (err) {
     log_('', 'שגיאה', String((err && err.stack) || err));
