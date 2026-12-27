@@ -66,6 +66,7 @@ textarea{min-height:80px;resize:vertical}
 .day select{padding-inline:8px 4px;font-size:16px}
 .link{background:none;border:0;padding:4px 0;font:inherit;font-size:15px;color:var(--navy-2);text-decoration:underline;cursor:pointer}
 .greg{background:var(--bg);border-radius:12px;padding:10px 12px;margin-top:6px}
+#how p{margin:0}#how ul{margin:6px 0;padding-inline-start:20px}#how li{margin:4px 0}
 .f>.check,.check{display:flex;font-weight:400;gap:10px;align-items:flex-start;margin-top:10px;cursor:pointer}
 .check input{width:20px;height:20px;flex:none;margin:3px 0 0;accent-color:var(--navy)}
 .told{color:var(--teal);font-weight:500;font-size:15px;margin:6px 0 0;min-height:0}
@@ -116,7 +117,15 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
       <h2>מי ממלא?</h2>
       <p class="muted small">כל מי שעולה לתורה ממלא לעצמו.</p>
       <fieldset class="f" data-f="mode" data-pick="new=פעם ראשונה|update=עדכון כרטיס שכבר מילאתי"><legend>מה עושים היום?</legend></fieldset>
-      <p class="greg small" id="how" hidden>כתבו את אותו שם ואותו טלפון כמו בפעם הקודמת, ומלאו <b>רק את מה שהשתנה או חסר</b>. כל מה שתשאירו ריק יישאר כמו שהוא. מטעמי פרטיות, הפרטים שכבר שלחתם לא מוצגים כאן. למחיקה, או לתיקון שם של בן משפחה: <a href="mailto:vaad@hakipabs.org">vaad@hakipabs.org</a></p>
+      <div class="greg small" id="how" hidden>
+        <p><b>לא ממלאים הכול מחדש.</b> כותבים את אותו שם ואותו טלפון כמו בפעם הקודמת, ורק את מה שרוצים להוסיף או לתקן:</p>
+        <ul>
+          <li><b>מה שתשאירו ריק</b> נשאר כמו שהיה.</li>
+          <li><b>מה שתמלאו</b> מחליף את מה שהיה כתוב באותו מקום.</li>
+          <li><b>בן משפחה או יארצייט חדש</b> נוסף לרשימה. מי שכבר נמצא בה באותו שם מתעדכן.</li>
+        </ul>
+        <p>מטעמי פרטיות, הפרטים שכבר שלחתם לא מוצגים כאן. למחיקה, או לתיקון שם של בן משפחה: <a href="mailto:vaad@hakipabs.org">vaad@hakipabs.org</a></p>
+      </div>
       <div class="f" data-f="name"><label for="name">שם מלא <span class="opt">(חובה)</span></label><input id="name" type="text" autocomplete="name" maxlength="80"></div>
       <div class="f" data-f="phone"><label for="phone">טלפון נייד <span class="opt">(חובה)</span></label><input id="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20"></div>
     </section>
@@ -440,7 +449,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     const other=part==='me'?'dates':'me', left=!sent[other];
     $('done-h').textContent=part==='me'?'הפרטים נשמרו, תודה!':'המועדים נשמרו, תודה!';
     $('done-p').textContent=!left?'סיימתם.':other==='dates'?'נשאר חלק אחד קצר: פרשת בר המצווה, בני משפחה ויארצייטים. אם אין לכם מה להוסיף, סיימתם.':'עוד לא מילאתם כאן את "הפרטים שלי": שם לעלייה, מניין ותאריך לידה. אם מילאתם בעבר, סיימתם.';
-    $('done-p').textContent+=' לעדכון בעתיד: נכנסים לאותו קישור, בוחרים "עדכון כרטיס שכבר מילאתי", וממלאים רק את מה שהשתנה.';
+    $('done-p').textContent+=' לעדכון בעתיד: נכנסים לאותו קישור, בוחרים "עדכון כרטיס שכבר מילאתי", וממלאים רק מה שרוצים להוסיף או לתקן. כל השאר נשאר כמו שהוא.';
     if(updating()) $('done-p').textContent='הכרטיס עודכן.'+(left?' אם צריך, אפשר לעדכן גם את החלק השני.':'');
     $('done-next').hidden=!left; $('done-next').textContent=updating()?(other==='dates'?'לעדכן גם מועדים':'לעדכן גם את הפרטים שלי'):other==='dates'?'להמשיך למועדים':'למלא את הפרטים שלי'; $('done-next').onclick=()=>go(other,true);
     $('form').hidden=true; $('done').hidden=false; window.scrollTo(0,0); $('done-h').focus({preventScroll:true});
