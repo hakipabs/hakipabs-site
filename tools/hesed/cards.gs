@@ -24,7 +24,7 @@ const CARD = {
   added: { dates: ['הפטרה'] },   // עמודות שנוספו אחרי ההתקנה הראשונה: setupCards מוסיפה אותן בסוף הלשונית
   sons: 10,                   // כמו בטופס
   yahrzeits: 8,
-  maxRows: 15,                // בעמוד: עד כמה בנים, ועד כמה יארצייטים, בשליחה אחת
+  maxRows: 20,                // בעמוד: עד כמה בני משפחה, ועד כמה יארצייטים, בשליחה אחת
   perHour: 200,               // הכתובת פתוחה לכולם: מעל זה העמוד מבקש לנסות מאוחר יותר
   maxText: 300,
   dailyHour: 4,
@@ -105,6 +105,9 @@ function cardSave_(list) {
 
 // ---------- מהעמוד באתר (card.html), דרך ה-Worker ----------
 
+// מה שמותר לבחור בעמוד. חובה רק מה שהגבאי לא יכול בלעדיו (CARD_MUST_): עדיף כרטיס חלקי מאשר מתפלל שהפסיק באמצע
+const CARD_FAMILY_ = ['בן', 'חתן', 'אבא', 'חם'];
+const CARD_MUST_ = ['tribe', 'minyan'];
 const CARD_PICK_ = { tribe: ['כהן', 'לוי', 'ישראל'], minyan: ["מניין א'", "מניין ב'", 'משתנה'], attend: ['כמעט כל שבת', 'לפעמים', 'לעיתים רחוקות'],
   assoc: ['כן', 'ההורים חברים', 'לא'], married: ['כן', 'לא'] };
 
@@ -135,33 +138,31 @@ function cardRead_(c) {
   const bar = (who, rel, x, h) => ({ kind: CARD_KIND_.bar, who, rel, parsha: cardParsha_(txt(x.parsha)), haftara: txt(x.haftara),
     birth: h ? cardBirthText_(h) : '', heb: h ? cardHebText_(h) : '' });
   if (a.part === 'me') {
-    for (const k of Object.keys(CARD_PICK_)) { a[k] = CARD_PICK_[k].indexOf(c[k]) >= 0 ? c[k] : ''; if (!a[k]) return no(k); }
+    for (const k of Object.keys(CARD_PICK_)) { a[k] = CARD_PICK_[k].indexOf(c[k]) >= 0 ? c[k] : ''; if (!a[k] && (c[k] || CARD_MUST_.indexOf(k) >= 0)) return no(k); }
     a.aliya = txt(c.aliya); a.mail = txt(c.mail); a.note = txt(c.note, CARD.maxText);
     if (!a.aliya) return no('aliya');
     if (a.mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.mail)) return no('mail');
-    const h = cardDay_(c.birth, true);
-    if (!h) return no('birth');
-    a.birth = cardBirthText_(h);
+    const h = c.birth ? cardDay_(c.birth, true) : null;
+    if (c.birth && !h) return no('birth');
+    a.birth = h ? cardBirthText_(h) : '';
     if (a.married === 'כן') {
       a.wife = txt(c.wife); a.wifeBless = txt(c.wifeBless);
-      if (!a.wife) return no('wife');
-      if (!a.wifeBless) return no('wifeBless');
       const w = c.wifeBirth ? cardDay_(c.wifeBirth, true) : null;
       if (c.wifeBirth && !w) return no('wifeBirth');
       a.wifeBirth = w ? cardBirthText_(w) : '';
     }
-    a.dates.push(bar(a.aliya, CARD_SELF_, {}, h));
+    if (h) a.dates.push(bar(a.aliya, CARD_SELF_, {}, h));
     return a;
   }
-  const sons = list(c.sons), yahr = list(c.yahrzeits);
-  if (sons.length > CARD.maxRows) return no('sons');
+  const family = list(c.family), yahr = list(c.yahrzeits);
   if (yahr.length > CARD.maxRows) return no('yahrzeits');
   const own = bar('', CARD_SELF_, c.own && typeof c.own === 'object' ? c.own : {}, null);
   if (own.parsha || own.haftara) a.dates.push(own);
-  for (const x of sons) {
-    const who = txt(x.name), h = cardDay_(x.birth, true);
-    if (!who || !h) return no('sons');
-    a.dates.push(bar(who, 'בן', x, h));
+  if (family.length > CARD.maxRows) return no('family');
+  for (const x of family) {
+    const who = txt(x.name), h = x.birth ? cardDay_(x.birth, true) : null;
+    if (!who || CARD_FAMILY_.indexOf(x.rel) < 0 || (x.birth && !h)) return no('family');
+    a.dates.push(bar(who, x.rel, x, h));
   }
   for (const x of yahr) {
     const who = txt(x.name), h = cardDay_(x.day, false);
@@ -378,7 +379,7 @@ function cardCheck_(calc) {
       if (r.get('פרשה')) {
         if (!cardParsha_(r.get('פרשה'))) note = CARD_NOTE_.parsha;
         else if (r.get('לבדיקה') === CARD_NOTE_.calc) note = CARD_NOTE_.calc;              // נשארת עד שמוחקים אותה ביד
-      } else if (!cardBirth_(birth)) note = birth ? CARD_NOTE_.birth : CARD_NOTE_.noParsha;
+      } else if (!cardBirth_(birth)) note = birth ? CARD_NOTE_.birth : ['חתן', 'אבא', 'חם'].indexOf(r.get('קרבה')) >= 0 ? '' : CARD_NOTE_.noParsha;   // עליהם מספיק השם
       else if (calc[birth]) { r.set('פרשה', calc[birth]); note = CARD_NOTE_.calc; }
       else note = calc[birth] === '' ? CARD_NOTE_.holiday : CARD_NOTE_.later;
     }

@@ -198,7 +198,7 @@ window.runCardsTests = function (pageCards) {
   };
   const post = card => JSON.parse(doPost({ postData: { contents: JSON.stringify({ k: 'k123', op: 'card', card }) } }).text);
   const me = o => Object.assign({ part: 'me', name: 'ראובן ישראלי', phone: '050-3330001', aliya: 'ראובן בן יעקב', tribe: 'לוי', birth: { d: 25, m: 'תמוז', y: 5756 }, minyan: "מניין ב'", attend: 'לפעמים', assoc: 'ההורים חברים', married: 'לא', consent: true }, o);
-  const them = o => Object.assign({ part: 'dates', name: 'ראובן ישראלי', phone: '0503330001', consent: true, own: { parsha: '', haftara: '' }, sons: [], yahrzeits: [] }, o);
+  const them = o => Object.assign({ part: 'dates', name: 'ראובן ישראלי', phone: '0503330001', consent: true, own: { parsha: '', haftara: '' }, family: [], yahrzeits: [] }, o);
   fresh7();
   check('setup adds the haftara column to a sheet from before it', __books.aly1['תאריכים']._data[0].slice(-1)[0] === 'הפטרה' && __books.aly1['תאריכים']._data[0].length === CARD.dates[1].length, __books.aly1['תאריכים']._data[0]);
   let r7 = post(me());
@@ -207,12 +207,12 @@ window.runCardsTests = function (pageCards) {
     d[0]['קרבה'] === 'המתפלל עצמו' && d[0]['של מי'] === 'ראובן בן יעקב' && d[0]['פרשה'] === 'מטות מסעי' && d[0]['לבדיקה'] === CARD_NOTE_.calc, [r7, p, d]);
   check('saving from the page does not skip replies of the old form', !props.getProperty('CARDS_DONE_UNTIL'), 0);
   check('the log says a card was saved, without its details', log().some(r => r[2] === 'כרטיס מתפלל נשמר מהאתר') && !log().some(r => /ישראלי/.test(r.join(' '))), log());
-  r7 = post(them({ own: { parsha: 'במדבר', haftara: 'מחר חודש (ערב ראש חודש)' }, sons: [{ name: 'שמעון בן ראובן', birth: { d: 10, m: 'אדר', y: 5775 }, parsha: 'תצוה', haftara: 'זכור' }], yahrzeits: [{ name: 'יעקב בן יצחק', rel: 'אבא', day: { d: 15, m: 'שבט' } }] }));
+  r7 = post(them({ own: { parsha: 'במדבר', haftara: 'מחר חודש (ערב ראש חודש)' }, family: [{ rel: 'בן', name: 'שמעון בן ראובן', birth: { d: 10, m: 'אדר', y: 5775 }, parsha: 'תצוה', haftara: 'זכור' }], yahrzeits: [{ name: 'יעקב בן יצחק', rel: 'אבא', day: { d: 15, m: 'שבט' } }] }));
   d = dates();
   check('page, dates: my parsha and haftara go on the row that was there', r7.ok && people().length === 1 && d.length === 3 && d[0]['פרשה'] === 'במדבר' && d[0]['הפטרה'] === 'מחר חודש (ערב ראש חודש)' && d[0]['לבדיקה'] === '' && d[0]['תאריך לידה'] === 'כ"ה תמוז תשנ"ו', d);
   check('page, dates: a son and a yahrzeit', d[1]['של מי'] === 'שמעון בן ראובן' && d[1]['תאריך לידה'] === "י' אדר תשע\"ה" && d[1]['פרשה'] === 'תצוה' && d[1]['הפטרה'] === 'זכור' && d[2]['תאריך עברי'] === 'ט"ו שבט' && d[2]['קרבה'] === 'אבא' && !d[2]['לבדיקה'], d);
   post(them({ yahrzeits: [{ name: 'רחל בת לאה', rel: 'סבתא', day: { d: 3, m: "אדר ב'" } }] }));
-  post(them({ sons: [{ name: 'שמעון  בן ראובן', birth: { d: 11, m: 'אדר', y: 5775 }, parsha: '', haftara: '' }] }));
+  post(them({ family: [{ rel: 'בן', name: 'שמעון  בן ראובן', birth: { d: 11, m: 'אדר', y: 5775 }, parsha: '', haftara: '' }] }));
   d = dates();
   check('sending again adds or updates, and never removes', d.length === 4 && d[1]['תאריך לידה'] === 'י"א אדר תשע"ה' && d[1]['פרשה'] === 'תצוה' && d[1]['הפטרה'] === 'זכור' && d[3]['תאריך עברי'] === "ג' אדר ב'", d);
   post(me({ birth: { d: 1, m: 'ניסן', y: 5750 } })); d = dates();
@@ -228,17 +228,28 @@ window.runCardsTests = function (pageCards) {
   post(me({ birth: { d: 11, m: 'תמוז', y: 5755 } })); d = dates();
   check('a parsha we worked out is worked out again when the birth date changes', d[0]['פרשה'] === 'בלק' && d[0]['לבדיקה'] === CARD_NOTE_.calc, d);
   __hebcalDown = true; forget();
-  r7 = post(them({ sons: [{ name: 'לוי בן ראובן', birth: { d: 1, m: 'ניסן', y: 5750 } }] }));
+  r7 = post(them({ family: [{ rel: 'בן', name: 'לוי בן ראובן', birth: { d: 1, m: 'ניסן', y: 5750 } }] }));
   check('no answer from Hebcal: saved, and the parsha waits', r7.ok && dates()[1]['לבדיקה'] === CARD_NOTE_.later, [r7, dates()]);
   __hebcalDown = false;
 
+  fresh7();
+  r7 = post(me({ birth: null, attend: '', assoc: '', married: '' })); p = people()[0];
+  check('only what is a must: a card is saved, without an empty date row', r7.ok && p['כהן/לוי/ישראל'] === 'לוי' && !p['תאריך לידה'] && !p['נשוי'] && !dates().length, [r7, p, dates()]);
+  r7 = post(them({ family: [{ rel: 'חתן', name: 'דן בן יוסף' }, { rel: 'אבא', name: 'יעקב בן אברהם' }, { rel: 'חם', name: 'משה בן עמרם', parsha: 'נח' }, { rel: 'בן', name: 'שמעון בן ראובן' }] })); d = dates();
+  check('a son-in-law, a father and a father-in-law: the name is enough, and nothing waits for a check', r7.ok && d.map(x => x['קרבה']).join() === 'חתן,אבא,חם,בן' && d.slice(0, 3).every(x => !x['לבדיקה']) && d[2]['פרשה'] === 'נח' && d[3]['לבדיקה'] === CARD_NOTE_.noParsha, d);
+  check('and their names are known when olim are written down', ['דן בן יוסף', 'יעקב בן אברהם', 'משה בן עמרם'].every(n => alyMatch_(n, alyKnown_('')).known), 0);
+  post(them({ family: [{ rel: 'חתן', name: 'דן בן יוסף', parsha: 'בלק' }] })); d = dates();
+  check('a parsha sent later goes on the same row', d.length === 4 && d[0]['פרשה'] === 'בלק', d);
+  post(me()); post(me({ attend: '', married: '', birth: null })); p = people()[0];
+  check('sending again with blanks does not erase', p['נוכחות'] === 'לפעמים' && p['נשוי'] === 'לא' && p['תאריך לידה'] === 'כ"ה תמוז תשנ"ו', p);
+
   const rows7 = () => people().length + ':' + dates().length, was7 = rows7();
-  const refuse = { part: me({ part: 'x' }), name: me({ name: ' ' }), phone: me({ phone: '050-12345' }), consent: me({ consent: 'yes' }), tribe: me({ tribe: 'אחר' }), birth: me({ birth: { d: 5, m: 'אדר', y: 5744 } }), wife: me({ married: 'כן' }),
-    mail: me({ mail: 'abc' }), minyan: me({ minyan: '' }), aliya: me({ aliya: '==' }), sons: them({ sons: [{ name: 'דן', birth: { d: 30, m: 'טבת', y: 5770 } }] }), yahrzeits: them({ yahrzeits: [{ name: 'דן', day: { d: 31, m: 'שבט' } }] }), empty: them({}) };
+  const refuse = { part: me({ part: 'x' }), name: me({ name: ' ' }), phone: me({ phone: '050-12345' }), consent: me({ consent: 'yes' }), tribe: me({ tribe: 'אחר' }), birth: me({ birth: { d: 5, m: 'אדר', y: 5744 } }), married: me({ married: 'אולי' }), wifeBirth: me({ married: 'כן', wifeBirth: { d: 5, m: 'אדר', y: 5744 } }),
+    mail: me({ mail: 'abc' }), minyan: me({ minyan: '' }), aliya: me({ aliya: '==' }), family: them({ family: [{ rel: 'בן', name: 'דן', birth: { d: 30, m: 'טבת', y: 5770 } }] }), yahrzeits: them({ yahrzeits: [{ name: 'דן', day: { d: 31, m: 'שבט' } }] }), empty: them({}) };
   const got = Object.keys(refuse).filter(k => { const x = post(refuse[k]); return x.ok !== false || x.error !== 'bad' || x.field !== k; });
   check('what is missing or wrong is refused, by field, and nothing is written', !got.length && rows7() === was7, got.map(k => [k, post(refuse[k])]));
-  const future = post(me({ birth: { d: 29, m: 'אלול', y: hebOf_(cardYmd_(new Date())).y } })), many = post(them({ sons: Array(16).fill({ name: 'דן בן דן', birth: { d: 1, m: 'ניסן', y: 5750 } }) }));
-  check('a birth date in the future, too many rows, or no object at all', future.field === 'birth' && many.field === 'sons' && [null, 'x', [], 5].every(x => post(x).ok === false) && rows7() === was7, [future, many]);
+  const future = post(me({ birth: { d: 29, m: 'אלול', y: hebOf_(cardYmd_(new Date())).y } })), many = post(them({ family: Array(21).fill({ rel: 'בן', name: 'דן בן דן' }) })), odd = post(them({ family: [{ rel: 'שכן', name: 'דן בן דן' }] }));
+  check('a birth date in the future, too many rows, or no object at all', future.field === 'birth' && many.field === 'family' && odd.field === 'family' && [null, 'x', [], 5].every(x => post(x).ok === false) && rows7() === was7, [future, many]);
   post(me({ name: '=IMPORTXML("x")', phone: '0503330002' }));
   check('text that looks like a formula is defused here too', people().some(x => x['שם מלא'].startsWith('IMPORTXML')), people());
   check('without the key nothing is saved', doPost({ postData: { contents: JSON.stringify({ k: 'no', op: 'card', card: me() }) } }).text === 'forbidden', 0);
@@ -253,7 +264,7 @@ window.runCardsTests = function (pageCards) {
     const ans = pageCards.map(post); p = people()[0]; d = dates();
     check('the real page: both parts are accepted', ans.length === 2 && ans.every(x => x.ok), ans);
     check('the real page: the card', p['שם מלא'] === 'ראובן ישראלי' && p['תאריך לידה'] === 'י"ז אב תשמ"ה' && p['מניין'] === "מניין ב'" && p['שם האישה לברכה'] === 'לאה בת אברהם' && p['חבר עמותה'] === 'ההורים חברים' && !p['תאריך לידה של האישה'], p);
-    check('the real page: the dates', d.length === 4 && d[0]['פרשה'] === 'נח' && d[0]['הפטרה'] === 'מחר חודש (ערב ראש חודש)' && d[1]['תאריך לידה'] === "ה' אדר א' תשע\"ד" && d[2]['של מי'] === 'לוי בן ראובן' && d[3]['תאריך עברי'] === 'ט"ו שבט' && d[3]['קרבה'] === 'אבא', d);
+    check('the real page: the dates', d.length === 7 && d[0]['פרשה'] === 'נח' && d[0]['הפטרה'] === 'מחר חודש (ערב ראש חודש)' && d[1]['תאריך לידה'] === "ה' אדר א' תשע\"ד" && d[2]['של מי'] === 'לוי בן ראובן' && d[3]['קרבה'] === 'חתן' && d[4]['של מי'] === 'יעקב בן אברהם' && d[5]['קרבה'] === 'חם' && d[6]['תאריך עברי'] === 'ט"ו שבט' && d[6]['קרבה'] === 'אבא', d);
   }
 
   props.setProperty('MEMBERS_SHEET_ID', ''); props.setProperty('CARDS_DONE_UNTIL', ''); props.setProperty('ALIYOT_SHEET_ID', '');

@@ -35,7 +35,7 @@ def card_page(browser):
     day = lambda f, d, m, y=None: [f.locator("select[aria-label='יום']").select_option(str(d)), f.locator("select[aria-label='חודש']").select_option(m)] + ([f.locator("select[aria-label='שנה']").select_option(str(y))] if y else [])
 
     pg.click("#go")
-    check("an empty form is not sent, and every required field says so", not sent and all(err(k) for k in ("name", "phone", "aliya", "tribe", "birth", "minyan", "attend", "married", "assoc", "consent")) and not err("mail"), pg.locator(".err").count())
+    check("an empty form is not sent, and every required field says so", not sent and all(err(k) for k in ("name", "phone", "aliya", "tribe", "minyan", "consent")) and pg.locator(".err").count() == 6, pg.locator(".err").count())
     check("the first field with a problem gets the focus", pg.evaluate("document.activeElement.id") == "name")
     pg.fill("#name", "ראובן ישראלי"); pg.fill("#phone", "050-333000"); pg.fill("#aliya", "ראובן בן יעקב"); pg.check("#consent")
     for name, v in (("tribe", "לוי"), ("minyan", "מניין ב'"), ("attend", "לפעמים"), ("assoc", "ההורים חברים"), ("married", "כן")):
@@ -43,7 +43,7 @@ def card_page(browser):
     check("married: the wife's details open on the same page", pg.is_visible("#wife-name"))
     birth = pg.locator("[data-f=birth]").first
     day(birth, 5, "אדר", 5744); pg.click("#go")
-    check("Adar in a leap year asks which Adar; a short phone and the wife's name are caught", "מעוברת" in err("birth") and err("phone") and err("wife") and err("wifeBless") and not err("wifeBirth") and not sent, [err("birth"), err("phone")])
+    check("Adar in a leap year asks which Adar; a short phone is caught, and the wife's name is not a must", "מעוברת" in err("birth") and err("phone") and not err("wife") and not err("wifeBirth") and not sent, [err("birth"), err("phone")])
     day(birth, 30, "חשוון", 5745); pg.click("#go")
     check("a day that month did not have", "לא היה ל'" in err("birth"), err("birth"))
     day(birth, 5, "אדר ב'", 5745)
@@ -64,17 +64,21 @@ def card_page(browser):
     pg.click("#go")
     check("nothing filled in: not sent", len(sent) == 1 and "עוד לא מילאתם" in pg.text_content("#fail"), pg.text_content("#fail"))
     own = pg.locator("#own select"); own.nth(0).select_option("נח"); own.nth(1).select_option("מחר חודש (ערב ראש חודש)")
+    add = lambda rel: pg.click(f"#add-family [data-rel='{rel}']")
     for i, (name, d, m, y) in enumerate((("שמעון בן ראובן", 5, "אדר א'", 5774), ("טעות", 1, "ניסן", 5770), ("לוי בן ראובן", 1, "ניסן", 5782))):
-        pg.click("#add-son"); it = pg.locator("#sons .item").nth(i); it.locator("input[type=text]").fill(name); day(it, d, m, y)
-    pg.locator("#sons .item").nth(1).locator(".top button").click()
-    check("a son that was removed is gone, and the numbers close up", pg.locator("#sons h3").all_text_contents() == ["בן 1", "בן 2"], pg.locator("#sons h3").all_text_contents())
+        add("בן"); it = pg.locator("#family .item").nth(i); it.locator("input[type=text]").fill(name); day(it, d, m, y)
+    pg.locator("#family .item").nth(1).locator(".top button").click()
+    for i, (rel, name) in enumerate((("חתן", "דן בן יוסף"), ("אבא", "יעקב בן אברהם"), ("חם", "משה בן עמרם"))):
+        add(rel); pg.locator("#family .item").nth(2 + i).locator("input[type=text]").fill(name)
+    heads = pg.locator("#family h3").all_text_contents()
+    check("a son that was removed is gone, and the numbers close up; one of a kind has no number", heads == ["בן 1", "בן 2", "חתן", "אבא", "חם"], heads)
     pg.click("#add-yahr"); it = pg.locator("#yahrzeits .item").first; day(it, 30, "אדר"); pg.click("#go")
     check("a yahrzeit without a name, on a day that does not exist", err("day") and "צריך לכתוב שם" in it.locator(".err").first.text_content() and len(sent) == 1, err("day"))
     it.locator("input[type=text]").fill("יעקב בן יצחק"); day(it, 15, "שבט"); it.locator("[data-f=rel] select").select_option("אבא")
     pg.click("#go"); pg.wait_for_selector("#done:not([hidden])")
     check("the second part is saved, and nothing more is asked", len(sent) == 2 and pg.is_hidden("#done-next"), sent[1:])
     pg.goto(PAGE.as_uri() + "#dates"); pg.reload()
-    pg.click("#add-son"); wide = pg.evaluate("[document.documentElement.scrollWidth, innerWidth]")
+    add("בן"); wide = pg.evaluate("[document.documentElement.scrollWidth, innerWidth]")
     check("a link straight to the dates; no sideways scrolling on a phone", pg.is_visible("#own") and wide[0] <= wide[1], wide)
     gs = (ROOT / "cards.gs").read_text(encoding="utf-8"); html = PAGE.read_text(encoding="utf-8")
     flat = lambda s: re.sub(r"\s+", " ", s)

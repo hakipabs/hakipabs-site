@@ -73,6 +73,9 @@ textarea{min-height:80px;resize:vertical}
 .item{border:1px solid var(--line);border-right:5px solid var(--sand);border-radius:14px;padding:14px 16px 18px;margin-top:14px}
 .item .top{display:flex;justify-content:space-between;align-items:center}
 .add{display:block;width:100%;margin-top:14px;background:var(--paper);border:2px dashed var(--sand);color:var(--navy);border-radius:12px;padding:11px;font:inherit;font-weight:700;cursor:pointer}
+.adds{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.adds .add{margin-top:0}
+.adds[hidden]{display:none}
 .add:hover{background:var(--sand-2)}
 .go{display:block;width:100%;background:var(--navy);color:#fff;border:0;border-radius:12px;padding:14px 20px;font:inherit;font-size:19px;font-weight:700;cursor:pointer;margin-top:16px}
 .go:hover{background:var(--navy-2)}
@@ -102,7 +105,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
 
   <div class="tabs">
     <button type="button" id="t-me" aria-pressed="true"><b>1. הפרטים שלי</b><small>שם, מניין ותאריך לידה</small></button>
-    <button type="button" id="t-dates" aria-pressed="false"><b>2. מועדים</b><small>בר מצווה, בנים ויארצייטים</small></button>
+    <button type="button" id="t-dates" aria-pressed="false"><b>2. מועדים</b><small>בר מצווה, משפחה ויארצייטים</small></button>
   </div>
 
   <noscript><p class="fail">הטופס צריך JavaScript כדי לעבוד. אפשר לכתוב לנו: vaad@hakipabs.org</p></noscript>
@@ -111,17 +114,18 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     <section class="box" id="who">
       <h2>מי ממלא?</h2>
       <p class="muted small">כל מי שעולה לתורה ממלא לעצמו. כבר מילאתם? שליחה נוספת עם אותו שם ואותו טלפון מעדכנת את הכרטיס.</p>
-      <div class="f" data-f="name"><label for="name">שם מלא</label><input id="name" type="text" autocomplete="name" maxlength="80"></div>
-      <div class="f" data-f="phone"><label for="phone">טלפון נייד</label><input id="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20"></div>
+      <div class="f" data-f="name"><label for="name">שם מלא <span class="opt">(חובה)</span></label><input id="name" type="text" autocomplete="name" maxlength="80"></div>
+      <div class="f" data-f="phone"><label for="phone">טלפון נייד <span class="opt">(חובה)</span></label><input id="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20"></div>
     </section>
 
     <div id="p-me">
+      <p class="muted">חובה למלא רק מה שמסומן בחובה. את כל השאר אפשר להשאיר ריק ולהשלים פעם אחרת.</p>
       <section class="box">
         <h2>לעלייה לתורה</h2>
-        <div class="f" data-f="aliya"><label for="aliya">השם שקוראים בו לתורה</label><span class="why">שם עברי ושם האב, למשל: יעקב בן אברהם</span><input id="aliya" type="text" maxlength="80"></div>
-        <fieldset class="f" data-f="tribe" data-pick="כהן|לוי|ישראל"><legend>כהן, לוי או ישראל</legend></fieldset>
+        <div class="f" data-f="aliya"><label for="aliya">השם שקוראים בו לתורה <span class="opt">(חובה)</span></label><span class="why">שם עברי ושם האב, למשל: יעקב בן אברהם</span><input id="aliya" type="text" maxlength="80"></div>
+        <fieldset class="f" data-f="tribe" data-pick="כהן|לוי|ישראל"><legend>כהן, לוי או ישראל <span class="opt">(חובה)</span></legend></fieldset>
         <div data-day="birth" data-label="תאריך לידה עברי" data-why="כדי לדעת מתי חלה שבת בר המצווה שלכם."></div>
-        <fieldset class="f" data-f="minyan" data-pick="מניין א'=מניין א' (7:00, בית המדרש)|מניין ב'=מניין ב' (8:00 הודו, היכל)|משתנה=פעם כאן ופעם כאן"><legend>באיזה מניין אתם מתפללים בשבת בבוקר?</legend><span class="why">לכל מניין יש גבאים משלו.</span></fieldset>
+        <fieldset class="f" data-f="minyan" data-pick="מניין א'=מניין א' (7:00, בית המדרש)|מניין ב'=מניין ב' (8:00 הודו, היכל)|משתנה=פעם כאן ופעם כאן"><legend>באיזה מניין אתם מתפללים בשבת בבוקר? <span class="opt">(חובה)</span></legend><span class="why">לכל מניין יש גבאים משלו.</span></fieldset>
         <fieldset class="f" data-f="attend" data-pick="כמעט כל שבת|לפעמים|לעיתים רחוקות"><legend>כמה פעמים אתם כאן בשבת?</legend></fieldset>
       </section>
 
@@ -131,11 +135,11 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
         <div id="wife" hidden>
           <div class="f" data-f="wife"><label for="wife-name">שם מלא של האישה</label><input id="wife-name" type="text" maxlength="80"></div>
           <div class="f" data-f="wifeBless"><label for="wifeBless">שם האישה לברכה</label><span class="why">למשל: רבקה בת אברהם</span><input id="wifeBless" type="text" maxlength="80"></div>
-          <div data-day="wifeBirth" data-label="תאריך לידה עברי של האישה" data-optional="1"></div>
+          <div data-day="wifeBirth" data-label="תאריך לידה עברי של האישה"></div>
         </div>
         <fieldset class="f" data-f="assoc" data-pick="כן|ההורים חברים=ההורים שלי חברים|לא"><legend>חברים בעמותה?</legend><span class="why">דמי החבר הם לבית אב. גרים אצל ההורים והם חברים? בחרו "ההורים שלי חברים".</span></fieldset>
-        <div class="f" data-f="mail"><label for="mail">מייל <span class="opt">(רשות)</span></label><input id="mail" type="email" autocomplete="email" maxlength="80"></div>
-        <div class="f" data-f="note"><label for="note">משהו שהגבאים צריכים לדעת? <span class="opt">(רשות)</span></label><span class="why">למשל: קורא בתורה, או מעדיף לא לעלות.</span><textarea id="note" maxlength="300"></textarea></div>
+        <div class="f" data-f="mail"><label for="mail">מייל</label><input id="mail" type="email" autocomplete="email" maxlength="80"></div>
+        <div class="f" data-f="note"><label for="note">משהו שהגבאים צריכים לדעת?</label><span class="why">למשל: קורא בתורה, או מעדיף לא לעלות.</span><textarea id="note" maxlength="300"></textarea></div>
       </section>
     </div>
 
@@ -145,10 +149,15 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
         <h2>שבת בר המצווה שלי</h2>
       </section>
       <section class="box">
-        <h2>בנים</h2>
-        <p class="muted small">בכל גיל, גם אם כבר מזמן אחרי בר מצווה. בשבת בר המצווה אפשר לכבד אותם בעלייה גם שנים אחר כך.</p>
-        <div id="sons"></div>
-        <button type="button" class="add" id="add-son">+ הוספת בן</button>
+        <h2>בני משפחה שעולים לתורה</h2>
+        <p class="muted small">בנים בכל גיל, חתנים, אבא וחם. בשבת בר המצווה אפשר לכבד אותם בעלייה גם שנים אחר כך.</p>
+        <div id="family"></div>
+        <div class="adds" id="add-family">
+          <button type="button" class="add" data-rel="בן">+ בן</button>
+          <button type="button" class="add" data-rel="חתן">+ חתן</button>
+          <button type="button" class="add" data-rel="אבא">+ אבא</button>
+          <button type="button" class="add" data-rel="חם">+ חם</button>
+        </div>
       </section>
       <section class="box">
         <h2>יארצייטים</h2>
@@ -184,7 +193,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
 (function(){
   // ה-Worker של בית הכנסת (tools/whatsapp-bot/worker.js, הנתיב /card). הוא מעביר לגיליון הפרטי: tools/hesed/cards.gs
   const API='https://hakipa-wa.vaad-090.workers.dev/card';
-  const MAX_ROWS=15;
+  const MAX_ROWS=20;
   const $=id=>document.getElementById(id);
   const make=(tag,props,...kids)=>{ const e=Object.assign(document.createElement(tag),props||{}); kids.flat().forEach(k=>k!=null&&e.append(k)); return e; };
   let uid=0;
@@ -248,14 +257,14 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
 
   const option=(value,text)=>make('option',{value,textContent:text==null?value:text});
   const select=(label,first,opts)=>{ const s=make('select',{},option('',first),opts); s.setAttribute('aria-label',label); return s; };
-  const field=(key,label,why,input,optional)=>{
+  const field=(key,label,why,input,must)=>{
     const id='f'+(++uid); input.id=id; input.removeAttribute('aria-label');
-    const f=make('div',{className:'f'},make('label',{htmlFor:id},label,optional?make('span',{className:'opt',textContent:' (רשות)'}):null),why?make('span',{className:'why',textContent:why}):null,input);
+    const f=make('div',{className:'f'},make('label',{htmlFor:id},label,must?make('span',{className:'opt',textContent:' (חובה)'}):null),why?make('span',{className:'why',textContent:why}):null,input);
     f.dataset.f=key; return f;
   };
 
   // ---------- תאריך עברי: יום, חודש ושנה בשורה אחת, ומי שיודע רק לועזי עובר דרך המרה ----------
-  function dayField(key,label,why,withYear,optional){
+  function dayField(key,label,why,withYear,must){
     const range=(a,b)=>Array.from({length:Math.abs(b-a)+1},(_,i)=>a+(b>a?i:-i));
     const d=select('יום','יום',range(1,30).map(n=>option(n,cardHebText_({d:n,m:''}).trim())));
     const m=select('חודש','חודש',HEB_M.map(x=>option(x)));
@@ -266,7 +275,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     const greg=make('div',{className:'greg',hidden:true},make('div',{className:'day'},gd,gm,gy),
       make('label',{className:'check'},eve,make('span',{textContent:withYear?'הלידה הייתה אחרי השקיעה':'הפטירה הייתה אחרי השקיעה'})));
     const toggle=make('button',{type:'button',className:'link',textContent:'יודעים רק תאריך לועזי?'});
-    const f=make('fieldset',{className:'f'},make('legend',{},label,optional?make('span',{className:'opt',textContent:' (רשות)'}):null),why?make('span',{className:'why',textContent:why}):null,
+    const f=make('fieldset',{className:'f'},make('legend',{},label,must?make('span',{className:'opt',textContent:' (חובה)'}):null),why?make('span',{className:'why',textContent:why}):null,
       make('div',{className:withYear?'day':'day two'},d,m,y),toggle,greg,told);
     f.dataset.f=key;
     const get=()=>({d:Number(d.value),m:m.value,y:y?Number(y.value):undefined});
@@ -296,7 +305,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     f.value=()=>f.empty()?null:(v=>y?v:{d:v.d,m:v.m})(get());
     f.problem=()=>{
       const v=get();
-      if(f.empty()) return optional?'':'צריך לבחור תאריך.';
+      if(f.empty()) return must?'צריך לבחור תאריך.':'';
       if(isGreg()&&gd.value&&gm.value&&gy.value&&!v.d) return 'אין תאריך כזה. בדקו את היום והחודש.';
       if(!v.d||!v.m||(y&&!v.y)) return y||isGreg()?'צריך לבחור יום, חודש ושנה.':'צריך לבחור יום וחודש.';
       if(!y) return v.d===30&&NO30.includes(v.m)?`בחודש ${v.m} אין ל'. בדקו את היום.`:'';
@@ -316,30 +325,32 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     f.append(make('div',{className:'pills'},f.dataset.pick.split('|').map(o=>{ const [v,t]=o.split('='); return make('label',{},make('input',{type:'radio',name:f.dataset.f,value:v}),make('span',{textContent:t||v})); })));
   });
   const days={};
-  document.querySelectorAll('[data-day]').forEach(p=>{ const f=dayField(p.dataset.day,p.dataset.label,p.dataset.why,true,!!p.dataset.optional); days[p.dataset.day]=f; p.replaceWith(f); });
+  document.querySelectorAll('[data-day]').forEach(p=>{ const f=dayField(p.dataset.day,p.dataset.label,p.dataset.why,true); days[p.dataset.day]=f; p.replaceWith(f); });
   const own={parsha:parshaSelect(),haftara:haftaraSelect()};
-  $('own').append(field('ownParsha','פרשה','לא זוכרים? השאירו "לא ידוע", ונחשב לפי תאריך הלידה שב"הפרטים שלי".',own.parsha,true), field('ownHaftara','הפטרה','אם קראתם הפטרה מיוחדת, למשל "מחר חודש".',own.haftara,true));
+  $('own').append(field('ownParsha','פרשה','לא זוכרים? השאירו "לא ידוע", ונחשב לפי תאריך הלידה שב"הפרטים שלי".',own.parsha), field('ownHaftara','הפטרה','אם קראתם הפטרה מיוחדת, למשל "מחר חודש".',own.haftara));
 
-  const rows={sons:[],yahrzeits:[]};
+  const rows={family:[],yahrzeits:[]}, ADD={family:'add-family',yahrzeits:'add-yahr'};
   function addRow(kind,title,build){
     if(rows[kind].length>=MAX_ROWS) return;
     const h=make('h3',{}), box=make('div',{className:'item'}), row=build();
     const del=make('button',{type:'button',className:'link',textContent:'הסרה'});
-    const number=()=>{ rows[kind].forEach((r,i)=>{ r.h.textContent=`${title} ${i+1}`; r.del.setAttribute('aria-label',`הסרה: ${title} ${i+1}`); }); $(kind==='sons'?'add-son':'add-yahr').hidden=rows[kind].length>=MAX_ROWS; };
-    del.onclick=()=>{ rows[kind].splice(rows[kind].indexOf(row),1); box.remove(); number(); $(kind==='sons'?'add-son':'add-yahr').focus(); };
-    Object.assign(row,{h,del,box}); rows[kind].push(row);
+    // "בן 1", "בן 2", אבל סתם "חתן" כשיש אחד
+    const number=()=>{ rows[kind].forEach(r=>{ const same=rows[kind].filter(x=>x.title===r.title), t=same.length>1?`${r.title} ${same.indexOf(r)+1}`:r.title; r.h.textContent=t; r.del.setAttribute('aria-label','הסרה: '+t); }); $(ADD[kind]).hidden=rows[kind].length>=MAX_ROWS; };
+    del.onclick=()=>{ rows[kind].splice(rows[kind].indexOf(row),1); box.remove(); number(); const b=$(ADD[kind]); (b.querySelector('button')||b).focus(); };
+    Object.assign(row,{title,h,del,box}); rows[kind].push(row);
     box.append(make('div',{className:'top'},h,del),...row.fields); $(kind).append(box); number();
     row.fields[0].querySelector('input').focus();
   }
   const textInput=()=>make('input',{type:'text',maxLength:80,autocomplete:'off'});
-  $('add-son').onclick=()=>addRow('sons','בן',()=>{
+  document.querySelectorAll('#add-family button').forEach(b=>b.onclick=()=>addRow('family',b.dataset.rel,()=>{
+    const rel=b.dataset.rel, why=rel==='בן'?'הבן עוד צעיר, או שלא זוכרים? השאירו "לא ידוע", ונחשב לפי תאריך הלידה.':'לא יודעים? אפשר לשלוח רק את השם, ולהשלים פעם אחרת.';
     const name=textInput(),parsha=parshaSelect(),haftara=haftaraSelect(),birth=dayField('birth','תאריך לידה עברי','',true);
-    return {name,parsha,haftara,birth,fields:[field('name','השם לעלייה','למשל: משה בן יעקב',name),birth,field('parsha','פרשת בר המצווה','הבן עוד צעיר, או שלא זוכרים? השאירו "לא ידוע", ונחשב לפי תאריך הלידה.',parsha,true),field('haftara','הפטרה','',haftara,true)],
-      read:()=>({name:name.value.trim(),birth:birth.value(),parsha:parsha.value,haftara:haftara.value})};
-  });
+    return {name,parsha,haftara,birth,fields:[field('name','השם לעלייה','למשל: משה בן יעקב',name,true),birth,field('parsha','פרשת בר המצווה',why,parsha),field('haftara','הפטרה','',haftara)],
+      read:()=>({rel,name:name.value.trim(),birth:birth.value(),parsha:parsha.value,haftara:haftara.value})};
+  }));
   $('add-yahr').onclick=()=>addRow('yahrzeits','יארצייט',()=>{
-    const name=textInput(),rel=select('קרבה','בחירה',RELATIONS.map(r=>option(r))),day=dayField('day','תאריך הפטירה','',false);
-    return {name,rel,day,fields:[field('name','שם הנפטר/ת','למשל: אברהם בן יצחק',name),field('rel','קרבה אליכם','',rel,true),day], read:()=>({name:name.value.trim(),rel:rel.value,day:day.value()})};
+    const name=textInput(),rel=select('קרבה','בחירה',RELATIONS.map(r=>option(r))),day=dayField('day','תאריך הפטירה','',false,true);
+    return {name,rel,day,fields:[field('name','שם הנפטר/ת','למשל: אברהם בן יצחק',name,true),field('rel','קרבה אליכם','',rel),day], read:()=>({name:name.value.trim(),rel:rel.value,day:day.value()})};
   });
 
   const picked=name=>(document.querySelector(`input[name="${name}"]:checked`)||{}).value||'';
@@ -379,16 +390,11 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
       need(byKey('aliya'),$('aliya').value.trim(),'צריך לכתוב את השם לעלייה.');
       need(byKey('tribe'),picked('tribe'),'צריך לבחור.');
       day(days.birth);
-      ['minyan','attend','married'].forEach(k=>need(byKey(k),picked(k),'צריך לבחור.'));
-      if(picked('married')==='כן'){
-        need(byKey('wife'),$('wife-name').value.trim(),'צריך לכתוב שם.');
-        need(byKey('wifeBless'),$('wifeBless').value.trim(),'צריך לכתוב שם לברכה.');
-        day(days.wifeBirth);
-      }
-      need(byKey('assoc'),picked('assoc'),'צריך לבחור.');
+      need(byKey('minyan'),picked('minyan'),'צריך לבחור.');
+      if(picked('married')==='כן') day(days.wifeBirth);
       need(byKey('mail'),!$('mail').value.trim()||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('mail').value.trim()),'כתובת המייל לא תקינה.');
     } else {
-      rows.sons.forEach(r=>{ need(r.fields[0],r.name.value.trim(),'צריך לכתוב שם.'); day(r.birth); });
+      rows.family.forEach(r=>{ need(r.fields[0],r.name.value.trim(),'צריך לכתוב שם.'); day(r.birth); });
       rows.yahrzeits.forEach(r=>{ need(r.fields[0],r.name.value.trim(),'צריך לכתוב שם.'); day(r.day); });
     }
     need(byKey('consent'),$('consent').checked,'צריך לאשר כדי שנוכל לשמור.');
@@ -396,7 +402,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
   }
   function read(){
     const base={part,name:$('name').value.trim(),phone:$('phone').value.trim(),consent:$('consent').checked,website:$('website').value};
-    if(part==='dates') return Object.assign(base,{own:{parsha:own.parsha.value,haftara:own.haftara.value},sons:rows.sons.map(r=>r.read()),yahrzeits:rows.yahrzeits.map(r=>r.read())});
+    if(part==='dates') return Object.assign(base,{own:{parsha:own.parsha.value,haftara:own.haftara.value},family:rows.family.map(r=>r.read()),yahrzeits:rows.yahrzeits.map(r=>r.read())});
     const yes=picked('married')==='כן';
     return Object.assign(base,{aliya:$('aliya').value.trim(),tribe:picked('tribe'),birth:days.birth.value(),minyan:picked('minyan'),attend:picked('attend'),assoc:picked('assoc'),married:picked('married'),
       wife:yes?$('wife-name').value.trim():'',wifeBless:yes?$('wifeBless').value.trim():'',wifeBirth:yes?days.wifeBirth.value():null,mail:$('mail').value.trim(),note:$('note').value.trim()});
@@ -415,7 +421,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
       if(i) i.focus({preventScroll:true}); first.scrollIntoView({block:'center'}); return;
     }
     const card=read();
-    if(part==='dates'&&!card.own.parsha&&!card.own.haftara&&!card.sons.length&&!card.yahrzeits.length) return fail('עוד לא מילאתם אף מועד. הוסיפו פרשה, בן או יארצייט, ושלחו.');
+    if(part==='dates'&&!card.own.parsha&&!card.own.haftara&&!card.family.length&&!card.yahrzeits.length) return fail('עוד לא מילאתם אף מועד. הוסיפו פרשה, בן משפחה או יארצייט, ושלחו.');
     const label=$('go').textContent; $('go').disabled=true; $('go').textContent='שומרים, כמה שניות...';
     let res=null;
     try{ const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(card),signal:AbortSignal.timeout?AbortSignal.timeout(60000):undefined}); res=await r.json(); }catch(err){}
@@ -424,7 +430,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     sent[part]=true; dirty=false;
     const other=part==='me'?'dates':'me', left=!sent[other];
     $('done-h').textContent=part==='me'?'הפרטים נשמרו, תודה!':'המועדים נשמרו, תודה!';
-    $('done-p').textContent=!left?'הכרטיס שלכם מלא. לתיקון, אפשר לחזור לכאן ולשלוח שוב.':other==='dates'?'נשאר חלק אחד קצר: פרשת בר המצווה, בנים ויארצייטים. אם אין לכם מה להוסיף, סיימתם.':'עוד לא מילאתם כאן את "הפרטים שלי": שם לעלייה, מניין ותאריך לידה. אם מילאתם בעבר, סיימתם.';
+    $('done-p').textContent=!left?'שני החלקים נשמרו. לתיקון או להשלמה, אפשר לחזור לכאן ולשלוח שוב.':other==='dates'?'נשאר חלק אחד קצר: פרשת בר המצווה, בני משפחה ויארצייטים. אם אין לכם מה להוסיף, סיימתם.':'עוד לא מילאתם כאן את "הפרטים שלי": שם לעלייה, מניין ותאריך לידה. אם מילאתם בעבר, סיימתם.';
     $('done-next').hidden=!left; $('done-next').textContent=other==='dates'?'להמשיך למועדים':'למלא את הפרטים שלי'; $('done-next').onclick=()=>go(other,true);
     $('form').hidden=true; $('done').hidden=false; window.scrollTo(0,0); $('done-h').focus({preventScroll:true});
   });
