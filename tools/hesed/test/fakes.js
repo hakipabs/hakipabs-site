@@ -32,7 +32,7 @@
   window.SpreadsheetApp = { openById: id => {
     if (window.__denyBook === id) throw new Error('no access to ' + id);
     const target = books[id] || sheets;
-    return { getSheetByName: n => target[n], getSheets: () => Object.values(target), insertSheet: n => (target[n] = makeSheet(n)) };
+    return { getSheetByName: n => target[n], getSheets: () => Object.values(target), insertSheet: n => (target[n] = makeSheet(n)), getSpreadsheetTimeZone: () => window.__bookTz || 'Asia/Jerusalem' };
   } };
 
   const props = { HESED_SHEET_ID: 'sheet1', FORWARD_KEY: 'k123', WA_TOKEN: 'tok', WA_PHONE_ID: 'pid' };
@@ -42,6 +42,16 @@
   window.__cache = cache;
   window.CacheService = { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) };
   window.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
+  // Installed triggers, as { fn, how }: 'form:<spreadsheet id>', 'daily:<hour>'
+  window.__triggers = [];
+  window.ScriptApp = {
+    getProjectTriggers: () => window.__triggers.map(t => ({ getHandlerFunction: () => t.fn, _t: t })),
+    deleteTrigger: t => { window.__triggers.splice(window.__triggers.indexOf(t._t), 1); },
+    newTrigger: fn => ({
+      forSpreadsheet: id => ({ onFormSubmit: () => ({ create: () => { window.__triggers.push({ fn, how: 'form:' + id }); } }) }),
+      timeBased: () => ({ everyDays: () => ({ atHour: h => ({ inTimezone: () => ({ create: () => { window.__triggers.push({ fn, how: 'daily:' + h }); } }) }) }) }),
+    }),
+  };
   window.Logger = { log: (...a) => console.log(...a) };
   window.ContentService = { createTextOutput: s => ({ text: s }) };
   // Synchronous SHA-256 and HMAC, because Apps Script's Utilities is synchronous and WebCrypto is not.
