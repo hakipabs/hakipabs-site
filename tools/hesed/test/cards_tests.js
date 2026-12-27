@@ -243,6 +243,11 @@ window.runCardsTests = function (pageCards) {
   post(me()); post(me({ attend: '', married: '', birth: null })); p = people()[0];
   check('sending again with blanks does not erase', p['נוכחות'] === 'לפעמים' && p['נשוי'] === 'לא' && p['תאריך לידה'] === 'כ"ה תמוז תשנ"ו', p);
 
+  const blank = { update: true, aliya: '', tribe: '', minyan: '', attend: '', assoc: '', married: '', birth: null };
+  r7 = post(me(Object.assign({}, blank, { mail: 'a@example.com' }))); p = people()[0];
+  check('an update with one detail changes only that', r7.ok && people().length === 1 && p['מייל'] === 'a@example.com' && p['שם לעלייה'] === 'ראובן בן יעקב' && p['מניין'] === "מניין ב'" && dates().length === 5, [r7, p, dates()]);
+  check('an update with nothing in it is refused', post(me(blank)).field === 'empty', 0);
+
   const rows7 = () => people().length + ':' + dates().length, was7 = rows7();
   const refuse = { part: me({ part: 'x' }), name: me({ name: ' ' }), phone: me({ phone: '050-12345' }), consent: me({ consent: 'yes' }), tribe: me({ tribe: 'אחר' }), birth: me({ birth: { d: 5, m: 'אדר', y: 5744 } }), married: me({ married: 'אולי' }), wifeBirth: me({ married: 'כן', wifeBirth: { d: 5, m: 'אדר', y: 5744 } }),
     mail: me({ mail: 'abc' }), minyan: me({ minyan: '' }), aliya: me({ aliya: '==' }), family: them({ family: [{ rel: 'בן', name: 'דן', birth: { d: 30, m: 'טבת', y: 5770 } }] }), yahrzeits: them({ yahrzeits: [{ name: 'דן', day: { d: 31, m: 'שבט' } }] }), empty: them({}) };
@@ -262,8 +267,8 @@ window.runCardsTests = function (pageCards) {
   if (pageCards) {
     fresh7();
     const ans = pageCards.map(post); p = people()[0]; d = dates();
-    check('the real page: both parts are accepted', ans.length === 2 && ans.every(x => x.ok), ans);
-    check('the real page: the card', p['שם מלא'] === 'ראובן ישראלי' && p['תאריך לידה'] === 'י"ז אב תשמ"ה' && p['מניין'] === "מניין ב'" && p['שם האישה לברכה'] === 'לאה בת אברהם' && p['חבר עמותה'] === 'ההורים חברים' && !p['תאריך לידה של האישה'], p);
+    check('the real page: both parts are accepted', ans.length === 3 && ans.every(x => x.ok), ans);
+    check('the real page: the card', p['שם מלא'] === 'ראובן ישראלי' && p['תאריך לידה'] === 'י"ז אב תשמ"ה' && p['מניין'] === "מניין א'" && people().length === 1 && p['שם לעלייה'] === 'ראובן בן יעקב' && p['שם האישה לברכה'] === 'לאה בת אברהם' && p['חבר עמותה'] === 'ההורים חברים' && !p['תאריך לידה של האישה'], p);
     check('the real page: the dates', d.length === 7 && d[0]['פרשה'] === 'נח' && d[0]['הפטרה'] === 'מחר חודש (ערב ראש חודש)' && d[1]['תאריך לידה'] === "ה' אדר א' תשע\"ד" && d[2]['של מי'] === 'לוי בן ראובן' && d[3]['קרבה'] === 'חתן' && d[4]['של מי'] === 'יעקב בן אברהם' && d[5]['קרבה'] === 'חם' && d[6]['תאריך עברי'] === 'ט"ו שבט' && d[6]['קרבה'] === 'אבא', d);
   }
 

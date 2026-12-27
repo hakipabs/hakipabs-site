@@ -138,9 +138,9 @@ function cardRead_(c) {
   const bar = (who, rel, x, h) => ({ kind: CARD_KIND_.bar, who, rel, parsha: cardParsha_(txt(x.parsha)), haftara: txt(x.haftara),
     birth: h ? cardBirthText_(h) : '', heb: h ? cardHebText_(h) : '' });
   if (a.part === 'me') {
-    for (const k of Object.keys(CARD_PICK_)) { a[k] = CARD_PICK_[k].indexOf(c[k]) >= 0 ? c[k] : ''; if (!a[k] && (c[k] || CARD_MUST_.indexOf(k) >= 0)) return no(k); }
+    for (const k of Object.keys(CARD_PICK_)) { a[k] = CARD_PICK_[k].indexOf(c[k]) >= 0 ? c[k] : ''; if (!a[k] && (c[k] || (c.update !== true && CARD_MUST_.indexOf(k) >= 0))) return no(k); }
     a.aliya = txt(c.aliya); a.mail = txt(c.mail); a.note = txt(c.note, CARD.maxText);
-    if (!a.aliya) return no('aliya');
+    if (!a.aliya && c.update !== true) return no('aliya');          // בעדכון ממלאים רק מה שהשתנה, ומה שריק נשאר כמו שהוא
     if (a.mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.mail)) return no('mail');
     const h = c.birth ? cardDay_(c.birth, true) : null;
     if (c.birth && !h) return no('birth');
@@ -151,6 +151,7 @@ function cardRead_(c) {
       if (c.wifeBirth && !w) return no('wifeBirth');
       a.wifeBirth = w ? cardBirthText_(w) : '';
     }
+    if (c.update === true && !['aliya', 'mail', 'note', 'birth'].concat(Object.keys(CARD_PICK_)).some(k => a[k])) return no('empty');
     if (h) a.dates.push(bar(a.aliya, CARD_SELF_, {}, h));
     return a;
   }

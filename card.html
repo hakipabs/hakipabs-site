@@ -73,6 +73,7 @@ textarea{min-height:80px;resize:vertical}
 .item{border:1px solid var(--line);border-right:5px solid var(--sand);border-radius:14px;padding:14px 16px 18px;margin-top:14px}
 .item .top{display:flex;justify-content:space-between;align-items:center}
 .add{display:block;width:100%;margin-top:14px;background:var(--paper);border:2px dashed var(--sand);color:var(--navy);border-radius:12px;padding:11px;font:inherit;font-weight:700;cursor:pointer}
+.upd #p-me .opt{display:none}
 .adds{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .adds .add{margin-top:0}
 .adds[hidden]{display:none}
@@ -113,13 +114,15 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
   <form id="form" novalidate autocomplete="on">
     <section class="box" id="who">
       <h2>מי ממלא?</h2>
-      <p class="muted small">כל מי שעולה לתורה ממלא לעצמו. כבר מילאתם? שליחה נוספת עם אותו שם ואותו טלפון מעדכנת את הכרטיס.</p>
+      <p class="muted small">כל מי שעולה לתורה ממלא לעצמו.</p>
+      <fieldset class="f" data-f="mode" data-pick="new=פעם ראשונה|update=עדכון כרטיס שכבר מילאתי"><legend>מה עושים היום?</legend></fieldset>
+      <p class="greg small" id="how" hidden>כתבו את אותו שם ואותו טלפון כמו בפעם הקודמת, ומלאו <b>רק את מה שהשתנה או חסר</b>. כל מה שתשאירו ריק יישאר כמו שהוא. מטעמי פרטיות, הפרטים שכבר שלחתם לא מוצגים כאן. למחיקה, או לתיקון שם של בן משפחה: <a href="mailto:vaad@hakipabs.org">vaad@hakipabs.org</a></p>
       <div class="f" data-f="name"><label for="name">שם מלא <span class="opt">(חובה)</span></label><input id="name" type="text" autocomplete="name" maxlength="80"></div>
       <div class="f" data-f="phone"><label for="phone">טלפון נייד <span class="opt">(חובה)</span></label><input id="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20"></div>
     </section>
 
     <div id="p-me">
-      <p class="muted">חובה למלא רק מה שמסומן בחובה. את כל השאר אפשר להשאיר ריק ולהשלים פעם אחרת.</p>
+      <p class="muted" id="must">חובה למלא רק מה שמסומן בחובה. את כל השאר אפשר להשאיר ריק ולהשלים פעם אחרת.</p>
       <section class="box">
         <h2>לעלייה לתורה</h2>
         <div class="f" data-f="aliya"><label for="aliya">השם שקוראים בו לתורה <span class="opt">(חובה)</span></label><span class="why">שם עברי ושם האב, למשל: יעקב בן אברהם</span><input id="aliya" type="text" maxlength="80"></div>
@@ -355,6 +358,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
 
   const picked=name=>(document.querySelector(`input[name="${name}"]:checked`)||{}).value||'';
   const married=()=>{ $('wife').hidden=picked('married')!=='כן'; };
+  const updating=()=>picked('mode')==='update';
+  const mode=()=>{ $('form').classList.toggle('upd',updating()); $('how').hidden=!updating(); $('must').hidden=updating(); };
+  document.querySelector('input[name=mode][value=new]').checked=true;
+  document.querySelectorAll('input[name=mode]').forEach(i=>i.addEventListener('change',()=>{ clearErrors(); $('fail').hidden=true; mode(); }));
   document.querySelectorAll('input[name=married]').forEach(i=>i.addEventListener('change',married));
 
   // ---------- שני החלקים ----------
@@ -387,10 +394,11 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     need(byKey('phone'),phoneOk($('phone').value),'צריך מספר טלפון תקין, למשל 050-1234567.');
     const day=f=>{ const p=f.problem(); need(f,!p,p); };
     if(part==='me'){
-      need(byKey('aliya'),$('aliya').value.trim(),'צריך לכתוב את השם לעלייה.');
-      need(byKey('tribe'),picked('tribe'),'צריך לבחור.');
+      const must=(k,ok,text)=>need(byKey(k),ok||updating(),text);
+      must('aliya',$('aliya').value.trim(),'צריך לכתוב את השם לעלייה.');
+      must('tribe',picked('tribe'),'צריך לבחור.');
       day(days.birth);
-      need(byKey('minyan'),picked('minyan'),'צריך לבחור.');
+      must('minyan',picked('minyan'),'צריך לבחור.');
       if(picked('married')==='כן') day(days.wifeBirth);
       need(byKey('mail'),!$('mail').value.trim()||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('mail').value.trim()),'כתובת המייל לא תקינה.');
     } else {
@@ -404,7 +412,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     const base={part,name:$('name').value.trim(),phone:$('phone').value.trim(),consent:$('consent').checked,website:$('website').value};
     if(part==='dates') return Object.assign(base,{own:{parsha:own.parsha.value,haftara:own.haftara.value},family:rows.family.map(r=>r.read()),yahrzeits:rows.yahrzeits.map(r=>r.read())});
     const yes=picked('married')==='כן';
-    return Object.assign(base,{aliya:$('aliya').value.trim(),tribe:picked('tribe'),birth:days.birth.value(),minyan:picked('minyan'),attend:picked('attend'),assoc:picked('assoc'),married:picked('married'),
+    return Object.assign(base,{update:updating(),aliya:$('aliya').value.trim(),tribe:picked('tribe'),birth:days.birth.value(),minyan:picked('minyan'),attend:picked('attend'),assoc:picked('assoc'),married:picked('married'),
       wife:yes?$('wife-name').value.trim():'',wifeBless:yes?$('wifeBless').value.trim():'',wifeBirth:yes?days.wifeBirth.value():null,mail:$('mail').value.trim(),note:$('note').value.trim()});
   }
 
@@ -422,6 +430,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     }
     const card=read();
     if(part==='dates'&&!card.own.parsha&&!card.own.haftara&&!card.family.length&&!card.yahrzeits.length) return fail('עוד לא מילאתם אף מועד. הוסיפו פרשה, בן משפחה או יארצייט, ושלחו.');
+    if(part==='me'&&card.update&&!['aliya','tribe','birth','minyan','attend','assoc','married','mail','note'].some(k=>card[k])) return fail('עוד לא מילאתם מה לעדכן. מלאו רק את מה שהשתנה, ושלחו.');
     const label=$('go').textContent; $('go').disabled=true; $('go').textContent='שומרים, כמה שניות...';
     let res=null;
     try{ const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(card),signal:AbortSignal.timeout?AbortSignal.timeout(60000):undefined}); res=await r.json(); }catch(err){}
@@ -430,8 +439,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
     sent[part]=true; dirty=false;
     const other=part==='me'?'dates':'me', left=!sent[other];
     $('done-h').textContent=part==='me'?'הפרטים נשמרו, תודה!':'המועדים נשמרו, תודה!';
-    $('done-p').textContent=!left?'שני החלקים נשמרו. לתיקון או להשלמה, אפשר לחזור לכאן ולשלוח שוב.':other==='dates'?'נשאר חלק אחד קצר: פרשת בר המצווה, בני משפחה ויארצייטים. אם אין לכם מה להוסיף, סיימתם.':'עוד לא מילאתם כאן את "הפרטים שלי": שם לעלייה, מניין ותאריך לידה. אם מילאתם בעבר, סיימתם.';
-    $('done-next').hidden=!left; $('done-next').textContent=other==='dates'?'להמשיך למועדים':'למלא את הפרטים שלי'; $('done-next').onclick=()=>go(other,true);
+    $('done-p').textContent=!left?'סיימתם.':other==='dates'?'נשאר חלק אחד קצר: פרשת בר המצווה, בני משפחה ויארצייטים. אם אין לכם מה להוסיף, סיימתם.':'עוד לא מילאתם כאן את "הפרטים שלי": שם לעלייה, מניין ותאריך לידה. אם מילאתם בעבר, סיימתם.';
+    $('done-p').textContent+=' לעדכון בעתיד: נכנסים לאותו קישור, בוחרים "עדכון כרטיס שכבר מילאתי", וממלאים רק את מה שהשתנה.';
+    if(updating()) $('done-p').textContent='הכרטיס עודכן.'+(left?' אם צריך, אפשר לעדכן גם את החלק השני.':'');
+    $('done-next').hidden=!left; $('done-next').textContent=updating()?(other==='dates'?'לעדכן גם מועדים':'לעדכן גם את הפרטים שלי'):other==='dates'?'להמשיך למועדים':'למלא את הפרטים שלי'; $('done-next').onclick=()=>go(other,true);
     $('form').hidden=true; $('done').hidden=false; window.scrollTo(0,0); $('done-h').focus({preventScroll:true});
   });
 
