@@ -293,9 +293,16 @@ window.runCardsTests = function (pageCards) {
   const due9 = cardDue_(SH9, 'פרשת בא'), of9 = n => due9.find(x => x.name === n) || { lines: [] };
   check('due: a yahrzeit on Shabbat or in the six days after it, not the day before', of9('ראובן כהן').lines.length === 3 && !JSON.stringify(due9).includes('משה בן דן'), [hebOf_(SH9), due9]);
   check('due: how a yahrzeit is written', of9('ראובן כהן').lines[0] === '🕯 יארצייט: יעקב בן משה (אבא), י"א שבט, יום שלישי 19.1' && of9('ראובן כהן').lines[1] === "🕯 יארצייט: רחל בת לאה (אמא), ח' שבט, בשבת עצמה" && of9('שמעון לוי').lines.join() === '🕯 יארצייט: יוסף בן דן, י"ד שבט, יום שישי 22.1', due9);
-  check('due: his own bar mitzvah Shabbat, with the haftara', of9('ראובן כהן').lines[2] === '📖 שבת בר המצווה שלו, פרשת בא, הפטרה: מחר חודש', due9);
+  check('due: his own bar mitzvah Shabbat, with the haftara', of9('ראובן כהן').lines[2] === '📖 יום השנה לבר המצווה שלו, פרשת בא, הפטרה: מחר חודש', due9);
   check('due: a small child, another parsha, a father and a father-in-law are not shown', !/נועם|יוסף בן שמעון|אשר|גדעון/.test(JSON.stringify(due9)) && due9.length === 3, due9);
-  check('due: a son who turns 13 now, with a parsha nobody approved', of9('לוי ישראלי').lines.join() === '📖 בר מצווה השנה: גד בן לוי (בן), פרשת בא (הפרשה חושבה מתאריך הלידה ועוד לא אושרה)', due9);
+  check('due: a son who turns 13 now, with a parsha nobody approved', of9('לוי ישראלי').lines.join() === '🎉 חוגג עכשיו בר מצווה: גד בן לוי (בן), פרשת בא (הפרשה חושבה מתאריך הלידה ועוד לא אושרה)', due9);
+  const row9 = (rel, parsha, birth) => ({ get: h => ({ 'סוג': 'בר מצווה', 'של מי': 'חגי בן נתן', 'קרבה': rel, 'פרשה': parsha, 'תאריך לידה': birth || '' })[h] || '' });
+  const kid9 = ymd => cardBarLine_(row9('בן', 'נח', 'ב\' חשוון תשע"ה'), ymd, ['נח']);
+  check('a boy who is not 13 yet: silent in the years before, "now" in his year, an anniversary after it',
+    kid9('2025-10-25') === '' && kid9('2026-10-17') === '' && kid9('2027-11-06') === '🎉 חוגג עכשיו בר מצווה: חגי בן נתן (בן), פרשת נח' && kid9('2028-10-28') === '📖 יום השנה לבר המצווה: חגי בן נתן (בן), פרשת נח',
+    ['2025-10-25', '2026-10-17', '2027-11-06', '2028-10-28'].map(kid9).concat(hebNth_({ y: 5775, m: 'חשוון', d: 2 }, 13)));
+  check('a son with a parsha and no birth date: the gabbai is asked to find out; a son-in-law is a grown man',
+    cardBarLine_(row9('בן', 'בא'), SH9, ['בא']) === '📖 שבת בר המצווה: חגי בן נתן (בן), פרשת בא. אין תאריך לידה: לברר אם כבר חגג' && cardBarLine_(row9('חתן', 'בא'), SH9, ['בא']) === '📖 יום השנה לבר המצווה: חגי בן נתן (חתן), פרשת בא', cardBarLine_(row9('בן', 'בא'), SH9, ['בא']));
   check('due: the last aliyah, by any name on the card; rolling the Torah is not an aliyah', of9('ראובן כהן').last === 'פרשת ויחי (26.12.26)' && of9('לוי ישראלי').last === 'פרשת שמות (2.1), נרשם "לייבי משה ישראלי"' && of9('שמעון לוי').last === '', due9);
   check('due: with no name for the Shabbat only yahrzeits are shown', cardDue_(SH9, '').every(x => x.lines.every(l => l.startsWith('🕯'))) && cardDue_(SH9, '').length === 2, cardDue_(SH9, ''));
   cardCheck_({});

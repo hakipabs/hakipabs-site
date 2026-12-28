@@ -480,9 +480,11 @@ function cardBarLine_(r, shabbatYmd, parts) {
   if (!cardParts_(cardParsha_(r.get('פרשה'))).some(p => parts.indexOf(p) >= 0)) return '';
   const birth = cardBirth_(r.get('תאריך לידה')), age = birth ? alyDaysBetween_(hebNth_(birth, 13), shabbatYmd) : 999;
   if (age < -30) return '';                              // עוד לא הגיע לבר מצווה
-  const self = r.get('קרבה') === CARD_SELF_, haf = r.get('הפטרה');
-  return `📖 ${age <= 30 ? 'בר מצווה השנה' : 'שבת בר המצווה'}${self ? ' שלו' : `: ${clean_(r.get('של מי'), 80)} (${clean_(r.get('קרבה'), 40)})`}, פרשת ${cardParsha_(r.get('פרשה'))}` +
-    (haf ? `, הפטרה: ${clean_(haf, 80)}` : '') + (r.get('לבדיקה') === CARD_NOTE_.calc ? ' (הפרשה חושבה מתאריך הלידה ועוד לא אושרה)' : '');
+  const self = r.get('קרבה') === CARD_SELF_, haf = r.get('הפטרה'), young = !birth && r.get('קרבה') === 'בן';   // בלי תאריך לידה: אולי הבן עוד ילד
+  const what = age <= 30 ? '🎉 חוגג עכשיו בר מצווה' : young ? '📖 שבת בר המצווה' : `📖 יום השנה לבר המצווה${self ? ' שלו' : ''}`;
+  return `${what}${self ? '' : `: ${clean_(r.get('של מי'), 80)} (${clean_(r.get('קרבה'), 40)})`}, פרשת ${cardParsha_(r.get('פרשה'))}` +
+    (haf ? `, הפטרה: ${clean_(haf, 80)}` : '') + (r.get('לבדיקה') === CARD_NOTE_.calc ? ' (הפרשה חושבה מתאריך הלידה ועוד לא אושרה)' : '') +
+    (young ? '. אין תאריך לידה: לברר אם כבר חגג' : '');
 }
 
 /** העלייה האחרונה של מתפלל לפי השמות שבכרטיס. שם שנרשם קצת אחרת מוצג, כדי שהגבאי ישפוט. '' = אין רישום שלו. */
