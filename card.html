@@ -162,7 +162,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
       </section>
       <section class="box">
         <h2>בני משפחה שעולים לתורה</h2>
-        <p class="muted small">בנים בכל גיל, חתנים, אבא וחם. בשבת בר המצווה אפשר לכבד אותם בעלייה גם שנים אחר כך.</p>
+        <p class="muted small">בנים בכל גיל וחתנים: בשבת בר המצווה אפשר לכבד אותם בעלייה גם שנים אחר כך. על אבא וחם מספיק השם, כדי שהגבאי יכיר אותם כשהם מתארחים.</p>
         <div id="family"></div>
         <div class="adds" id="add-family">
           <button type="button" class="add" data-rel="בן">+ בן</button>
@@ -356,6 +356,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
   const textInput=()=>make('input',{type:'text',maxLength:80,autocomplete:'off'});
   document.querySelectorAll('#add-family button').forEach(b=>b.onclick=()=>addRow('family',b.dataset.rel,()=>{
     const rel=b.dataset.rel, why=rel==='בן'?'הבן עוד צעיר, או שלא זוכרים? השאירו "לא ידוע", ונחשב לפי תאריך הלידה.':'לא יודעים? אפשר לשלוח רק את השם, ולהשלים פעם אחרת.';
+    if(rel==='אבא'||rel==='חם'){ const name=textInput(); return {name,fields:[field('name','השם לעלייה','למשל: משה בן יעקב',name,true)],read:()=>({rel,name:name.value.trim()})}; }
     const name=textInput(),parsha=parshaSelect(),haftara=haftaraSelect(),birth=dayField('birth','תאריך לידה עברי','',true);
     return {name,parsha,haftara,birth,fields:[field('name','השם לעלייה','למשל: משה בן יעקב',name,true),birth,field('parsha','פרשת בר המצווה',why,parsha),field('haftara','הפטרה','',haftara)],
       read:()=>({rel,name:name.value.trim(),birth:birth.value(),parsha:parsha.value,haftara:haftara.value})};
@@ -411,7 +412,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 44px;color:var(--muted);f
       if(picked('married')==='כן') day(days.wifeBirth);
       need(byKey('mail'),!$('mail').value.trim()||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('mail').value.trim()),'כתובת המייל לא תקינה.');
     } else {
-      rows.family.forEach(r=>{ need(r.fields[0],r.name.value.trim(),'צריך לכתוב שם.'); day(r.birth); });
+      rows.family.forEach(r=>{ need(r.fields[0],r.name.value.trim(),'צריך לכתוב שם.'); if(r.birth) day(r.birth); });
       rows.yahrzeits.forEach(r=>{ need(r.fields[0],r.name.value.trim(),'צריך לכתוב שם.'); day(r.day); });
     }
     need(byKey('consent'),$('consent').checked,'צריך לאשר כדי שנוכל לשמור.');

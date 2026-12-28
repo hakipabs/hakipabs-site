@@ -235,8 +235,8 @@ window.runCardsTests = function (pageCards) {
   fresh7();
   r7 = post(me({ birth: null, attend: '', assoc: '', married: '' })); p = people()[0];
   check('only what is a must: a card is saved, without an empty date row', r7.ok && p['כהן/לוי/ישראל'] === 'לוי' && !p['תאריך לידה'] && !p['נשוי'] && !dates().length, [r7, p, dates()]);
-  r7 = post(them({ family: [{ rel: 'חתן', name: 'דן בן יוסף' }, { rel: 'אבא', name: 'יעקב בן אברהם' }, { rel: 'חם', name: 'משה בן עמרם', parsha: 'נח' }, { rel: 'בן', name: 'שמעון בן ראובן' }] })); d = dates();
-  check('a son-in-law, a father and a father-in-law: the name is enough, and nothing waits for a check', r7.ok && d.map(x => x['קרבה']).join() === 'חתן,אבא,חם,בן' && d.slice(0, 3).every(x => !x['לבדיקה']) && d[2]['פרשה'] === 'נח' && d[3]['לבדיקה'] === CARD_NOTE_.noParsha, d);
+  r7 = post(them({ family: [{ rel: 'חתן', name: 'דן בן יוסף' }, { rel: 'אבא', name: 'יעקב בן אברהם' }, { rel: 'חם', name: 'משה בן עמרם', parsha: 'נח', haftara: 'זכור', birth: { d: 10, m: 'אדר', y: 5715 } }, { rel: 'בן', name: 'שמעון בן ראובן' }] })); d = dates();
+  check('a son-in-law, a father and a father-in-law: the name is enough, nothing waits for a check, and of the fathers only the name is kept', r7.ok && d.map(x => x['קרבה']).join() === 'חתן,אבא,חם,בן' && d.slice(0, 3).every(x => !x['לבדיקה']) && !d[2]['פרשה'] && !d[2]['הפטרה'] && !d[2]['תאריך לידה'] && d[3]['לבדיקה'] === CARD_NOTE_.noParsha, d);
   check('and their names are known when olim are written down', ['דן בן יוסף', 'יעקב בן אברהם', 'משה בן עמרם'].every(n => alyMatch_(n, alyKnown_('')).known), 0);
   post(them({ family: [{ rel: 'חתן', name: 'דן בן יוסף', parsha: 'בלק' }] })); d = dates();
   check('a parsha sent later goes on the same row', d.length === 4 && d[0]['פרשה'] === 'בלק', d);
@@ -286,7 +286,7 @@ window.runCardsTests = function (pageCards) {
   man('1', 'ראובן כהן', A9, { 'שם לעלייה': 'ראובן בן יעקב' }); man('2', 'שמעון לוי', B9); man('3', 'לוי ישראלי', 'משתנה', { 'שמות נוספים': 'לייבי ישראלי, לייבל ישראלי' }); man('4', 'דן גד', A9);
   yahr('1', 'יעקב בן משה', 'אבא', 'י"א שבט'); yahr('1', 'רחל בת לאה', 'אמא', "ח' שבט"); yahr('1', 'משה בן דן', 'סבא', "ז' שבט"); yahr('2', 'יוסף בן דן', '', 'י"ד שבט');
   barm('1', 'ראובן בן יעקב', 'המתפלל עצמו', 'בא', "ט' שבט תש\"ן", { 'הפטרה': 'מחר חודש' });
-  barm('2', 'יוסף בן שמעון', 'בן', 'חוקת', ''); barm('2', 'נועם בן שמעון', 'בן', 'בא', "ח' שבט תשפ\"ב"); barm('3', 'גד בן לוי', 'בן', 'בא', "ו' שבט תשע\"ד", { 'לבדיקה': CARD_NOTE_.calc }); barm('4', 'אשר בן נפתלי', 'חם', '');
+  barm('2', 'יוסף בן שמעון', 'בן', 'חוקת', ''); barm('2', 'נועם בן שמעון', 'בן', 'בא', "ח' שבט תשפ\"ב"); barm('3', 'גד בן לוי', 'בן', 'בא', "ו' שבט תשע\"ד", { 'לבדיקה': CARD_NOTE_.calc }); barm('4', 'אשר בן נפתלי', 'חם', 'בא', "ט' שבט תשט\"ו", { 'לבדיקה': CARD_NOTE_.calc }); barm('4', 'גדעון בן יואש', 'אבא', 'בא');
   const oleh = (ymd, label, what, name) => __books.aly1['עליות']._data.push(['1', ymd, label, A9, what, name, '', '', '']);
   oleh('2026-12-26', 'פרשת ויחי', 'שלישי', 'הרב ראובן כהן'); oleh('2026-12-19', 'פרשת ויגש', 'כהן', 'ראובן כהן'); oleh('2027-01-02', 'פרשת שמות', 'גלילה', 'ראובן כהן'); oleh('2027-01-02', 'פרשת שמות', 'שישי', 'לייבי משה ישראלי');
   at9('2027-01-14T19:00:00+02:00');
@@ -294,10 +294,12 @@ window.runCardsTests = function (pageCards) {
   check('due: a yahrzeit on Shabbat or in the six days after it, not the day before', of9('ראובן כהן').lines.length === 3 && !JSON.stringify(due9).includes('משה בן דן'), [hebOf_(SH9), due9]);
   check('due: how a yahrzeit is written', of9('ראובן כהן').lines[0] === '🕯 יארצייט: יעקב בן משה (אבא), י"א שבט, יום שלישי 19.1' && of9('ראובן כהן').lines[1] === "🕯 יארצייט: רחל בת לאה (אמא), ח' שבט, בשבת עצמה" && of9('שמעון לוי').lines.join() === '🕯 יארצייט: יוסף בן דן, י"ד שבט, יום שישי 22.1', due9);
   check('due: his own bar mitzvah Shabbat, with the haftara', of9('ראובן כהן').lines[2] === '📖 שבת בר המצווה שלו, פרשת בא, הפטרה: מחר חודש', due9);
-  check('due: a small child and another parsha are not shown', !/נועם|יוסף בן שמעון|אשר/.test(JSON.stringify(due9)) && due9.length === 3, due9);
+  check('due: a small child, another parsha, a father and a father-in-law are not shown', !/נועם|יוסף בן שמעון|אשר|גדעון/.test(JSON.stringify(due9)) && due9.length === 3, due9);
   check('due: a son who turns 13 now, with a parsha nobody approved', of9('לוי ישראלי').lines.join() === '📖 בר מצווה השנה: גד בן לוי (בן), פרשת בא (הפרשה חושבה מתאריך הלידה ועוד לא אושרה)', due9);
   check('due: the last aliyah, by any name on the card; rolling the Torah is not an aliyah', of9('ראובן כהן').last === 'פרשת ויחי (26.12.26)' && of9('לוי ישראלי').last === 'פרשת שמות (2.1), נרשם "לייבי משה ישראלי"' && of9('שמעון לוי').last === '', due9);
   check('due: with no name for the Shabbat only yahrzeits are shown', cardDue_(SH9, '').every(x => x.lines.every(l => l.startsWith('🕯'))) && cardDue_(SH9, '').length === 2, cardDue_(SH9, ''));
+  cardCheck_({});
+  check('the old note on a father-in-law is gone, and the one on a son stays', cardTable_('dates').rows.filter(r => r.get('של מי') === 'אשר בן נפתלי' || r.get('של מי') === 'גד בן לוי').map(r => r.get('לבדיקה')).join('|') === CARD_NOTE_.calc + '|', 0);
   const on9 = (heb, ymd) => cardOnDay_(cardHebParse_(heb), ymd);
   check('Adar: in a leap year plain Adar is shown in both, and Adar I and II only in their own', on9("ז' אדר", '2027-02-14') && on9("ז' אדר", '2027-03-16') && on9("ז' אדר א'", '2027-02-14') && !on9("ז' אדר א'", '2027-03-16') && !on9("ז' אדר ב'", '2027-02-14'), [hebOf_('2027-02-14'), hebOf_('2027-03-16')]);
   const plain7 = hebNth_({ y: 5788, m: 'אדר', d: 7 }, 0);
@@ -334,6 +336,32 @@ window.runCardsTests = function (pageCards) {
   const before9 = log().length;
   check('a broken dates tab does not stop the requests, and is logged once', reqTick_(at9('2027-01-15T09:30:00+02:00')) === 'done' && par9(to9(G1)[0])[3] === 'בקשה חדשה אחת' && (reqTick_(at9('2027-01-15T09:40:00+02:00')), log().slice(before9).filter(r => r[2] === 'שגיאה במועדים מהכרטיסים').length === 1), log().slice(before9));
   head9[2] = was9;
+
+  // 10. Mazal tov from the weekly page of the site
+  const joyAt = ymd => { forget(); return cardSimchot_(ymd); };
+  const page9 = (items, pdf) => { window.__shabbatJson = { source_pdf: pdf || 'בא-2027-01-13.pdf', mazal_tov: { items } }; };
+  man('5', 'אביחי בן דוד', B9); man('6', 'נעם אלמוג', 'משתנה');
+  page9(['למשפחת בן-דוד (הרב אביחי ונעה ) להולדת הנכדה, בת ל צבי וירדן. יהי רצון שיזכו לגדלה', 'לחיה ושמעון לוי להולדת הנין, בן ליוני ויעל', 'למשפחת כהן לאירוסי דוד עם טל גד.', 'לרות אלמוג לקראת נישואי הבן', 'למשפחת זמיר להולדת הבת', 'לרינה וגדי שקד להולדת הנכד, בן לראובן כהן', 'למשה ישראלי לרגל היכנסו לעול מצוות']);
+  const joy9 = joyAt(SH9), j9 = i => joy9[i] || {};
+  check('mazal tov: a family with first names in brackets is found by its card', j9(0).minyan === B9 && j9(0).note.startsWith("אביחי בן דוד (מניין ב'), עלה לאחרונה:") && j9(0).text === 'למשפחת בן-דוד (הרב אביחי ונעה) להולדת הנכדה, בת לצבי וירדן', j9(0));
+  check('mazal tov: a couple, found by the first name and the family name', j9(1).minyan === B9 && j9(1).note.startsWith('שמעון לוי'), j9(1));
+  check('mazal tov: only the family name is a hint, for everyone; the groom is not taken for a member', j9(2).minyan === '' && j9(2).note.startsWith('אולי: ') && j9(2).note.includes('ראובן כהן') && !j9(2).note.includes('דן גד'), j9(2));
+  check('mazal tov: a member with no fixed minyan, and a family nobody knows, go to everyone', j9(3).minyan === '' && j9(3).note === 'אולי: נעם אלמוג' && j9(4).minyan === '' && j9(4).note === 'לא מצאתי באיזה מניין', [j9(3), j9(4)]);
+  check('mazal tov: a grandfather named later in the text is found too', j9(5).minyan === A9 && j9(5).note.startsWith('ראובן כהן'), j9(5));
+  check('mazal tov: a name that is only in the record of olim does not decide the minyan', (oleh('2027-01-09', 'פרשת וארא', 'שני', 'גדי שקד'), page9(['לרינה וגדי שקד להולדת הנכד']), joyAt(SH9)[0].minyan === '' && joyAt(SH9)[0].note === "אולי: גדי שקד (מניין א')"), joyAt(SH9));
+  page9(['למשפחת זמיר להולדת הבת'], 'וארא-2027-01-06.pdf');
+  check('mazal tov: last week\'s page is not used, and neither is a page without a date', !joyAt(SH9).length && (page9(['למשפחת זמיר'], 'בא.pdf'), !joyAt(SH9).length), joyAt(SH9));
+  props.setProperty('CARD_DATES_TOLD', JSON.stringify({ ymd: SH9, minyanim: [A9, B9] })); __sent.length = 0; ['1', '2', '3'].forEach(id => reqRows_().filter(r => r.id === id).forEach(r => reqSet_(r, 'seen', r.status)));
+  forget(); const idle9 = reqTick_(at9('2027-01-15T09:00:00+02:00'));
+  page9(['לשמעון לוי להולדת הבן', 'למשפחת זמיר להולדת הבת']); forget();
+  check('mazal tov: a page that came late is sent when it is there, by minyan', idle9 === 'none' && reqTick_(at9('2027-01-15T09:10:00+02:00')) === 'done' && par9(to9(G1)[0])[3] === 'ברכת מזל טוב אחת מהדף השבועי' && par9(to9(G2)[0])[3] === '2 ברכות מזל טוב מהדף השבועי', [idle9, __sent.map(par9)]);
+  __sent.length = 0;
+  check('mazal tov: sent once', reqTick_(at9('2027-01-15T09:20:00+02:00')) === 'none' && !__sent.length, __sent);
+  tap9(G1, 'r:show:' + SH9);
+  check('mazal tov: in the list, after the dates', txt9(G1).includes('*מזל טוב מהדף השבועי · שבת פרשת בא (16.1)*\n\n🎉 למשפחת זמיר להולדת הבת\nלא מצאתי באיזה מניין') && !txt9(G1).includes('לשמעון לוי') && txt9(G1).indexOf('מועדים מהכרטיסים') < txt9(G1).indexOf('מזל טוב'), txt9(G1));
+  __shabbatJson = { source_pdf: 'בא-2027-01-13.pdf', mazal_tov: { items: 'x' } };
+  check('mazal tov: a page in another shape is no greeting, and no error', !joyAt(SH9).length, 0);
+  __shabbatJson = null; forget();
   window.alyNow_ = realNow; props.setProperty('CARD_DATES_TOLD', '');
 
   props.setProperty('MEMBERS_SHEET_ID', ''); props.setProperty('CARDS_DONE_UNTIL', ''); props.setProperty('ALIYOT_SHEET_ID', '');

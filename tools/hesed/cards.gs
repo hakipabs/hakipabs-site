@@ -92,7 +92,7 @@ function cardSave_(list) {
     // הפרשות מחושבות בלי נעילה: הפנייה ל-Hebcal לא תעכב גבאי ששומר רישום באותו רגע
     const calc = {};
     cardTable_('dates').rows.forEach(r => {
-      const birth = r.get('תאריך לידה'), h = r.get('סוג') === CARD_KIND_.bar && !r.get('פרשה') && !(birth in calc) ? cardBirth_(birth) : null;
+      const birth = r.get('תאריך לידה'), h = r.get('סוג') === CARD_KIND_.bar && CARD_GUEST_.indexOf(r.get('קרבה')) < 0 && !r.get('פרשה') && !(birth in calc) ? cardBirth_(birth) : null;
       if (h) calc[birth] = cardBar_(h);
     });
     return locked(() => cardCheck_(calc));
@@ -107,6 +107,8 @@ function cardSave_(list) {
 
 // מה שמותר לבחור בעמוד. חובה רק מה שהגבאי לא יכול בלעדיו (CARD_MUST_): עדיף כרטיס חלקי מאשר מתפלל שהפסיק באמצע
 const CARD_FAMILY_ = ['בן', 'חתן', 'אבא', 'חם'];
+// אורחים שמגיעים רק לפעמים: נשמר השם בלבד, כדי שהרישום יזהה אותם כשהם עולים. שבת בר המצווה שלהם לא מעניינת את הגבאים
+const CARD_GUEST_ = ['אבא', 'חם'];
 const CARD_MUST_ = ['tribe', 'minyan'];
 const CARD_PICK_ = { tribe: ['כהן', 'לוי', 'ישראל'], minyan: ["מניין א'", "מניין ב'", 'משתנה'], attend: ['כמעט כל שבת', 'לפעמים', 'לעיתים רחוקות'],
   assoc: ['כן', 'ההורים חברים', 'לא'], married: ['כן', 'לא'] };
@@ -163,7 +165,7 @@ function cardRead_(c) {
   for (const x of family) {
     const who = txt(x.name), h = x.birth ? cardDay_(x.birth, true) : null;
     if (!who || CARD_FAMILY_.indexOf(x.rel) < 0 || (x.birth && !h)) return no('family');
-    a.dates.push(bar(who, x.rel, x, h));
+    a.dates.push(CARD_GUEST_.indexOf(x.rel) >= 0 ? bar(who, x.rel, {}, null) : bar(who, x.rel, x, h));
   }
   for (const x of yahr) {
     const who = txt(x.name), h = cardDay_(x.day, false);
@@ -375,12 +377,12 @@ function cardCheck_(calc) {
   cardTable_('dates').rows.forEach(r => {
     let note = '';
     if (r.get('סוג') === CARD_KIND_.yahr) note = cardHebParse_(r.get('תאריך עברי')) ? '' : CARD_NOTE_.heb;
-    else if (r.get('סוג') === CARD_KIND_.bar) {
+    else if (r.get('סוג') === CARD_KIND_.bar && CARD_GUEST_.indexOf(r.get('קרבה')) < 0) {
       const birth = r.get('תאריך לידה');
       if (r.get('פרשה')) {
         if (!cardParsha_(r.get('פרשה'))) note = CARD_NOTE_.parsha;
         else if (r.get('לבדיקה') === CARD_NOTE_.calc) note = CARD_NOTE_.calc;              // נשארת עד שמוחקים אותה ביד
-      } else if (!cardBirth_(birth)) note = birth ? CARD_NOTE_.birth : ['חתן', 'אבא', 'חם'].indexOf(r.get('קרבה')) >= 0 ? '' : CARD_NOTE_.noParsha;   // עליהם מספיק השם
+      } else if (!cardBirth_(birth)) note = birth ? CARD_NOTE_.birth : r.get('קרבה') === 'חתן' ? '' : CARD_NOTE_.noParsha;   // על חתן מספיק השם
       else if (calc[birth]) { r.set('פרשה', calc[birth]); note = CARD_NOTE_.calc; }
       else note = calc[birth] === '' ? CARD_NOTE_.holiday : CARD_NOTE_.later;
     }
@@ -474,6 +476,7 @@ function cardParts_(p) {
 }
 
 function cardBarLine_(r, shabbatYmd, parts) {
+  if (CARD_GUEST_.indexOf(r.get('קרבה')) >= 0) return '';
   if (!cardParts_(cardParsha_(r.get('פרשה'))).some(p => parts.indexOf(p) >= 0)) return '';
   const birth = cardBirth_(r.get('תאריך לידה')), age = birth ? alyDaysBetween_(hebNth_(birth, 13), shabbatYmd) : 999;
   if (age < -30) return '';                              // עוד לא הגיע לבר מצווה
@@ -492,6 +495,75 @@ function cardLast_(names, olim) {
     });
   });
   return best ? alyTitle_(best.label, best.ymd) + (best.as ? `, נרשם "${best.as}"` : '') : '';
+}
+
+// ---------- מזל טוב מהדף השבועי: מי בעל השמחה, ובאיזה מניין הוא מתפלל ----------
+
+const CARD_EVENT_ = 'ל(?:הולדת|אירוס\\S*|נישוא\\S*|חתונת|קראת|רגל|כבוד|הכנסת|סיום|בר|בת)(?=\\s)';
+const CARD_SPLIT_RE_ = new RegExp('[,;.]|\\s(?=' + CARD_EVENT_ + ')|\\s(?=ו?ה?(?:נכדה?|נינה?|בן|בת)\\s+ל)|\\sעם\\s');   // איפה נגמרת משפחה אחת ומתחילה אחרת
+
+/**
+ * ברכות המזל טוב של השבת הזו: [{ text, minyan, note }]. minyan ריק = לא בטוח, והברכה מופיעה אצל הגבאים של כל המניינים.
+ * רק כרטיס או הלשונית "גבאים" קובעים מניין. שם שנמצא רק ברישום העליות, או רק שם משפחה זהה, הוא רמז: מי שעלה פעם אחת במניין לא בהכרח מתפלל בו.
+ */
+function cardSimchot_(shabbatYmd) {
+  const items = cardMazal_(shabbatYmd);
+  if (!items.length) return [];
+  const olim = alyPeople_(), folk = cardFolk_(olim), title = p => `${p.name}${p.minyan ? ` (${p.minyan})` : ''}`;
+  const last = p => `עלה לאחרונה: ${cardLast_(p.names, olim) || 'לא מצאתי ברישום'}`;
+  return items.map(text => {
+    const { full, family } = cardWho_(text, folk), sure = full.filter(p => p.sure), hint = sure.length ? [] : full.length ? full : family;
+    const mns = sure.map(p => p.minyan).filter((m, i, a) => a.indexOf(m) === i);
+    return { text, minyan: mns.length === 1 ? mns[0] : '',
+      note: sure.length ? sure.slice(0, 3).map(p => `${title(p)}, ${last(p)}`).join('\n')
+        : hint.length ? 'אולי: ' + hint.slice(0, 3).map(title).join(', ') : 'לא מצאתי באיזה מניין' };
+  });
+}
+
+/** הברכות מהדף השבועי שבאתר, רק אם הדף הוא של השבת הזו (הועלה בששת הימים שלפניה). */
+function cardMazal_(shabbatYmd) {
+  const cache = CacheService.getScriptCache(), key = 'card:mz:' + shabbatYmd, hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  const r = UrlFetchApp.fetch(ALIYOT.site + '/data/shabbat.json', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return [];
+  const j = JSON.parse(r.getContentText()), up = String(j.source_pdf || '').match(/(\d{4}-\d{2}-\d{2})/), age = up ? alyDaysBetween_(up[1], shabbatYmd) : -1;
+  const raw = age >= 0 && age <= 6 && j.mazal_tov && Array.isArray(j.mazal_tov.items) ? j.mazal_tov.items : [];
+  const items = raw.map(t => clean_(String(t).split('יהי רצון')[0].replace(/\s+\)/g, ')').replace(/\sל\s+/g, ' ל').replace(/[*_~`]/g, ' '), 300).replace(/[\s.]+$/, '')).filter(Boolean).slice(0, 20);
+  cache.put(key, JSON.stringify(items), 600);
+  return items;
+}
+
+/** כל מי שיודעים עליו משהו: כרטיסים, גבאים, ומי שעלה לתורה (sure: false). מניין ריק = משתנה או לא ידוע. */
+function cardFolk_(olim) {
+  const real = alyGabbaim_(), out = [];
+  const add = (names, minyan, sure) => {
+    const p = { name: clean_(names[0], 80), names: names.filter(Boolean), minyan, sure };
+    p.words = p.names.map(n => alyWords_(alyKey_(n))).filter(w => w.length > 1);
+    if (!p.words.length) return;
+    const same = out.find(o => o.words.some(a => p.words.some(b => a[0] === b[0] && cardFamily_(a) === cardFamily_(b))));
+    if (!same) out.push(p); else if (sure && same.sure && same.minyan !== minyan) same.minyan = '';     // גבאי בשני המניינים
+  };
+  if (cardReady_()) cardTable_('people').rows.filter(r => r.get('שם מלא')).forEach(r =>
+    add([r.get('שם מלא')].concat(r.get('שמות נוספים').split(/[,\n]/)), real.some(g => g.minyan === r.get('מניין')) ? r.get('מניין') : '', true));
+  const cards = out.length;
+  real.forEach(g => { if (!out.slice(0, cards).some(o => o.words.some(a => { const b = alyWords_(alyKey_(g.name)); return a[0] === b[0] && cardFamily_(a) === cardFamily_(b); }))) add([g.name], g.minyan, true); });
+  olim.forEach(p => add([p.name], p.turns.every(t => t.minyan === p.turns[0].minyan) ? p.turns[0].minyan : '', false));
+  return out;
+}
+
+/** שם המשפחה מתוך מילות השם: המילה האחרונה, או שתיים ("בן דוד", "אבו חצירא"). */
+function cardFamily_(words) { const n = words.length; return words.slice(n > 2 && /^(בנ|בר|אבנ|אבו)$/.test(words[n - 2]) ? -2 : -1).join(' '); }
+
+/** full: השם הפרטי ושם המשפחה באותה משפחה שבברכה. family: רק שם המשפחה של מי שמברכים. */
+function cardWho_(text, folk) {
+  const flat = s => alyKey_(String(s).replace(/[()\u05BE-]/g, ' ')), bare = w => [w, w.replace(/^ו/, ''), w.replace(/^ו?ל/, '')];
+  const groups = text.split(CARD_SPLIT_RE_).map(g => [].concat(...flat(g).split(' ').map(bare)));
+  const families = text.split(new RegExp('\\s' + CARD_EVENT_))[0].replace(/\([^)]*\)/g, ' ').replace(/\sו?ל?משפחת[וםןה]\S*/g, ' ').split(',').map(g => {
+    const w = flat(g).split(' ').filter(Boolean), at = w.findIndex(x => /^ו?ל?משפחת$/.test(x));
+    return at >= 0 ? w.slice(at + 1).join(' ') : w.length > 1 ? cardFamily_(w) : '';
+  }).filter(Boolean);
+  const full = folk.filter(p => p.words.some(w => groups.some(g => g.indexOf(w[0]) >= 0 && cardFamily_(w).split(' ').every(x => g.indexOf(x) >= 0))));
+  return { full, family: folk.filter(p => p.words.some(w => families.indexOf(cardFamily_(w)) >= 0)) };
 }
 
 // ---------- הלוח העברי (חישוב מקומי: תאריכי לידה לא נשלחים לשום שירות) ----------

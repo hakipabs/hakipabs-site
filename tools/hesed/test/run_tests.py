@@ -72,6 +72,8 @@ def card_page(browser):
         add(rel); pg.locator("#family .item").nth(2 + i).locator("input[type=text]").fill(name)
     heads = pg.locator("#family h3").all_text_contents()
     check("a son that was removed is gone, and the numbers close up; one of a kind has no number", heads == ["בן 1", "בן 2", "חתן", "אבא", "חם"], heads)
+    asks = [pg.locator("#family .item").nth(i).locator("select").count() > 0 for i in range(5)]
+    check("a father and a father-in-law are asked only for the name", asks == [True, True, True, False, False], asks)
     pg.click("#add-yahr"); it = pg.locator("#yahrzeits .item").first; day(it, 30, "אדר"); pg.click("#go")
     check("a yahrzeit without a name, on a day that does not exist", err("day") and "צריך לכתוב שם" in it.locator(".err").first.text_content() and len(sent) == 1, err("day"))
     it.locator("input[type=text]").fill("יעקב בן יצחק"); day(it, 15, "שבט"); it.locator("[data-f=rel] select").select_option("אבא")
