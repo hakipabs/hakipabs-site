@@ -284,6 +284,14 @@ function reqCard_(r) {
     'עולים:\n' + r.olim.map(o => '• ' + o).join('\n') + `\n\nמבקש/ת: ${r.name}, ${disp_(r.phone)}`;
 }
 
+/** שורת קשר לגבאי: קישור שפותח שיחת וואטסאפ. קו נייח ישראלי: המספר בלבד. אין מספר תקין: ''. */
+function reqContact_(phone) {
+  const p = phoneKey_(phone);
+  if (!/^\d{9,15}$/.test(p)) return '';
+  if (!p.startsWith('972')) return `💬 https://wa.me/${p}`;
+  return /^9725\d{8}$/.test(p) ? `💬 https://wa.me/${p}` : `☎️ ${disp_(p)}`;
+}
+
 function reqWhen_(label, ymd) { const short = alyShort_(ymd); return !label || label === short ? `שבת ${short}` : `שבת ${label} (${short})`; }
 
 function reqSave_(from) {
@@ -519,7 +527,7 @@ function reqDatesParts_(shabbatYmd, cal, minyanim) {
   const list = reqDatesFor_(reqDates_(shabbatYmd, cal), minyanim);
   if (!list.length) return [];
   return [`*מועדים מהכרטיסים · ${reqWhen_((cal && cal.label) || '', shabbatYmd)}*`]
-    .concat(list.map(d => `*${d.name}*\n${d.lines.join('\n')}\nעלה לאחרונה: ${d.last || 'לא מצאתי ברישום'}`));
+    .concat(list.map(d => [`*${d.name}*`].concat(d.lines, [`עלה לאחרונה: ${d.last || 'לא מצאתי ברישום'}`, reqContact_(d.phone)]).filter(Boolean).join('\n')));
 }
 
 /** המניינים שכבר קיבלו את המועדים לשבת הזו. נשמרת רק השבת האחרונה. */
@@ -552,8 +560,9 @@ function reqFor_(me) {
 
 function reqLine_(r) {
   if (r.status !== REQ_ST_.open) return `בקשה ${r.id} בוטלה (${r.name}, ${r.kind})`;
+  const contact = reqContact_(r.phone);
   return `*בקשה ${r.id}*\n` + reqCard_({ kind: r.kind, label: r.label, ymd: r.ymd, minyan: r.minyan, details: r.details,
-    olim: r.olim.split('\n').filter(Boolean), name: r.name, phone: r.phone });
+    olim: r.olim.split('\n').filter(Boolean), name: r.name, phone: r.phone }) + (contact ? '\n' + contact : '');
 }
 
 /** הכפתור "הצגת הבקשות" שבסיכום: הבקשות לשבת אחת. */

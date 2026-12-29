@@ -283,7 +283,7 @@ window.runCardsTests = function (pageCards) {
   const man = (id, name, minyan, o) => pt.add(Object.assign({ 'מספר': id, 'שם מלא': name, 'מניין': minyan }, o));
   const yahr = (id, who, rel, heb) => dt.add({ 'מספר מתפלל': id, 'מתפלל': '', 'סוג': 'יארצייט', 'של מי': who, 'קרבה': rel, 'תאריך עברי': heb, 'מקור': 'טופס' });
   const barm = (id, who, rel, parsha, birth, o) => dt.add(Object.assign({ 'מספר מתפלל': id, 'מתפלל': '', 'סוג': 'בר מצווה', 'של מי': who, 'קרבה': rel, 'פרשה': parsha, 'תאריך לידה': birth || '', 'מקור': 'טופס' }, o));
-  man('1', 'ראובן כהן', A9, { 'שם לעלייה': 'ראובן בן יעקב' }); man('2', 'שמעון לוי', B9); man('3', 'לוי ישראלי', 'משתנה', { 'שמות נוספים': 'לייבי ישראלי, לייבל ישראלי' }); man('4', 'דן גד', A9);
+  man('1', 'ראובן כהן', A9, { 'שם לעלייה': 'ראובן בן יעקב', 'טלפון': '050-0000011' }); man('2', 'שמעון לוי', B9, { 'טלפון': '0500000012' }); man('3', 'לוי ישראלי', 'משתנה', { 'שמות נוספים': 'לייבי ישראלי, לייבל ישראלי' }); man('4', 'דן גד', A9);
   yahr('1', 'יעקב בן משה', 'אבא', 'י"א שבט'); yahr('1', 'רחל בת לאה', 'אמא', "ח' שבט"); yahr('1', 'משה בן דן', 'סבא', "ז' שבט"); yahr('2', 'יוסף בן דן', '', 'י"ד שבט');
   barm('1', 'ראובן בן יעקב', 'המתפלל עצמו', 'בא', "ט' שבט תש\"ן", { 'הפטרה': 'מחר חודש' });
   barm('2', 'יוסף בן שמעון', 'בן', 'חוקת', ''); barm('2', 'נועם בן שמעון', 'בן', 'בא', "ח' שבט תשפ\"ב"); barm('3', 'גד בן לוי', 'בן', 'בא', "ו' שבט תשע\"ד", { 'לבדיקה': CARD_NOTE_.calc }); barm('4', 'אשר בן נפתלי', 'חם', 'בא', "ט' שבט תשט\"ו", { 'לבדיקה': CARD_NOTE_.calc }); barm('4', 'גדעון בן יואש', 'אבא', 'בא');
@@ -324,6 +324,7 @@ window.runCardsTests = function (pageCards) {
   check('dates: sent once, also when a card comes in afterwards', reqTick_(at9('2027-01-14T20:10:00+02:00')) === 'none' && reqTick_(at9('2027-01-15T09:00:00+02:00')) === 'none' && !__sent.length, __sent);
   const tap9 = (from, payload) => doPost({ postData: { contents: JSON.stringify({ k: 'k123', payload: { entry: [{ changes: [{ value: { contacts: [], messages: [{ id: 'd' + Math.random(), from, type: 'button', button: { payload, text: 'x' } }] } }] }] } }) } }).text;
   check('dates: the button shows them, with the new one', tap9(G1, 'r:show:' + SH9) === 'handled' && txt9(G1).startsWith('*מועדים מהכרטיסים · שבת פרשת בא (16.1)*\n\n*ראובן כהן*\n🕯 יארצייט: יעקב בן משה (אבא)') && /עלה לאחרונה: פרשת ויחי/.test(txt9(G1)) && txt9(G1).includes('*דן גד*') && !txt9(G1).includes('שמעון לוי') && txt9(G1).includes('אין בקשות לשבת הזו'), txt9(G1));
+  check('dates: a WhatsApp link under a person with a phone, and no empty line without one', /\*ראובן כהן\*\n(?:.+\n)+עלה לאחרונה: [^\n]+\n💬 https:\/\/wa\.me\/972500000011\n\n/.test(txt9(G1)) && /\*דן גד\*\n[^\n]+\nעלה לאחרונה: [^\n]+\n\n/.test(txt9(G1)) && (txt9(G1).match(/wa\.me/g) || []).length === 1, txt9(G1));
   __sent.length = 0; tap9(G2, 'r:show:' + SH9);
   check('dates: the other minyan sees its own, and who prays in both', txt9(G2).includes('*שמעון לוי*') && txt9(G2).includes('*לוי ישראלי*') && !txt9(G2).includes('ראובן כהן') && txt9(G2).includes('עלה לאחרונה: לא מצאתי ברישום'), txt9(G2));
   __sent.length = 0; tap9('972503330009', 'r:show:' + SH9);
@@ -352,6 +353,7 @@ window.runCardsTests = function (pageCards) {
   const joy9 = joyAt(SH9), j9 = i => joy9[i] || {};
   check('mazal tov: a family with first names in brackets is found by its card', j9(0).minyan === B9 && j9(0).note.startsWith("אביחי בן דוד (מניין ב'), עלה לאחרונה:") && j9(0).text === 'למשפחת בן-דוד (הרב אביחי ונעה) להולדת הנכדה, בת לצבי וירדן', j9(0));
   check('mazal tov: a couple, found by the first name and the family name', j9(1).minyan === B9 && j9(1).note.startsWith('שמעון לוי'), j9(1));
+  check('mazal tov: a WhatsApp link only for who was found for sure', j9(1).note.endsWith('\n💬 https://wa.me/972500000012') && j9(5).note.includes('https://wa.me/972500000011') && !j9(2).note.includes('wa.me'), [j9(1), j9(2), j9(5)]);
   check('mazal tov: only the family name is a hint, for everyone; the groom is not taken for a member', j9(2).minyan === '' && j9(2).note.startsWith('אולי: ') && j9(2).note.includes('ראובן כהן') && !j9(2).note.includes('דן גד'), j9(2));
   check('mazal tov: a member with no fixed minyan, and a family nobody knows, go to everyone', j9(3).minyan === '' && j9(3).note === 'אולי: נעם אלמוג' && j9(4).minyan === '' && j9(4).note === 'לא מצאתי באיזה מניין', [j9(3), j9(4)]);
   check('mazal tov: a grandfather named later in the text is found too', j9(5).minyan === A9 && j9(5).note.startsWith('ראובן כהן'), j9(5));

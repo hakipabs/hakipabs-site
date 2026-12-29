@@ -427,7 +427,7 @@ function cardBar_(h) {
 const CARD_DAYS_ = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'];
 
 /**
- * המתפללים שיש להם מועד לקראת השבת: [{ name, minyan, lines, last }], לפי הסדר בלשונית "תאריכים".
+ * המתפללים שיש להם מועד לקראת השבת: [{ name, minyan, phone, lines, last }], לפי הסדר בלשונית "תאריכים".
  * יארצייט: חל בשבת עצמה או בששת הימים שאחריה. שבת בר מצווה: הפרשה של השבת, בכל שנה מגיל 13.
  * label ריק = שם השבת לא ידוע, ואז רק יארצייטים. לא יוצר לשוניות ולא כותב כלום.
  */
@@ -444,7 +444,7 @@ function cardDue_(shabbatYmd, label) {
     let e = out.find(x => x.key === key);
     if (!e) {
       olim = olim || alyPeople_();
-      out.push(e = { key, name: clean_(name, 80), minyan: p ? p.get('מניין') : '', lines: [], last: cardLast_(p ? [name, p.get('שם לעלייה')].concat(p.get('שמות נוספים').split(/[,\n]/)) : [name], olim) });
+      out.push(e = { key, name: clean_(name, 80), minyan: p ? p.get('מניין') : '', phone: p ? p.get('טלפון') : '', lines: [], last: cardLast_(p ? [name, p.get('שם לעלייה')].concat(p.get('שמות נוספים').split(/[,\n]/)) : [name], olim) });
     }
     e.lines.push(line);
   });
@@ -506,6 +506,7 @@ const CARD_SPLIT_RE_ = new RegExp('[,;.]|\\s(?=' + CARD_EVENT_ + ')|\\s(?=ו?ה?
 
 /**
  * ברכות המזל טוב של השבת הזו: [{ text, minyan, note }]. minyan ריק = לא בטוח, והברכה מופיעה אצל הגבאים של כל המניינים.
+ * קישור לוואטסאפ רק למי שזוהה בוודאות, לא ל"אולי".
  * רק כרטיס או הלשונית "גבאים" קובעים מניין. שם שנמצא רק ברישום העליות, או רק שם משפחה זהה, הוא רמז: מי שעלה פעם אחת במניין לא בהכרח מתפלל בו.
  */
 function cardSimchot_(shabbatYmd) {
@@ -517,7 +518,7 @@ function cardSimchot_(shabbatYmd) {
     const { full, family } = cardWho_(text, folk), sure = full.filter(p => p.sure), hint = sure.length ? [] : full.length ? full : family;
     const mns = sure.map(p => p.minyan).filter((m, i, a) => a.indexOf(m) === i);
     return { text, minyan: mns.length === 1 ? mns[0] : '',
-      note: sure.length ? sure.slice(0, 3).map(p => `${title(p)}, ${last(p)}`).join('\n')
+      note: sure.length ? sure.slice(0, 3).map(p => [`${title(p)}, ${last(p)}`, reqContact_(p.phone)].filter(Boolean).join('\n')).join('\n')
         : hint.length ? 'אולי: ' + hint.slice(0, 3).map(title).join(', ') : 'לא מצאתי באיזה מניין' };
   });
 }
@@ -538,17 +539,17 @@ function cardMazal_(shabbatYmd) {
 /** כל מי שיודעים עליו משהו: כרטיסים, גבאים, ומי שעלה לתורה (sure: false). מניין ריק = משתנה או לא ידוע. */
 function cardFolk_(olim) {
   const real = alyGabbaim_(), out = [];
-  const add = (names, minyan, sure) => {
-    const p = { name: clean_(names[0], 80), names: names.filter(Boolean), minyan, sure };
+  const add = (names, minyan, sure, phone) => {
+    const p = { name: clean_(names[0], 80), names: names.filter(Boolean), minyan, sure, phone };
     p.words = p.names.map(n => alyWords_(alyKey_(n))).filter(w => w.length > 1);
     if (!p.words.length) return;
     const same = out.find(o => o.words.some(a => p.words.some(b => a[0] === b[0] && cardFamily_(a) === cardFamily_(b))));
     if (!same) out.push(p); else if (sure && same.sure && same.minyan !== minyan) same.minyan = '';     // גבאי בשני המניינים
   };
   if (cardReady_()) cardTable_('people').rows.filter(r => r.get('שם מלא')).forEach(r =>
-    add([r.get('שם מלא')].concat(r.get('שמות נוספים').split(/[,\n]/)), real.some(g => g.minyan === r.get('מניין')) ? r.get('מניין') : '', true));
+    add([r.get('שם מלא')].concat(r.get('שמות נוספים').split(/[,\n]/)), real.some(g => g.minyan === r.get('מניין')) ? r.get('מניין') : '', true, r.get('טלפון')));
   const cards = out.length;
-  real.forEach(g => { if (!out.slice(0, cards).some(o => o.words.some(a => { const b = alyWords_(alyKey_(g.name)); return a[0] === b[0] && cardFamily_(a) === cardFamily_(b); }))) add([g.name], g.minyan, true); });
+  real.forEach(g => { if (!out.slice(0, cards).some(o => o.words.some(a => { const b = alyWords_(alyKey_(g.name)); return a[0] === b[0] && cardFamily_(a) === cardFamily_(b); }))) add([g.name], g.minyan, true, g.phone); });
   olim.forEach(p => add([p.name], p.turns.every(t => t.minyan === p.turns[0].minyan) ? p.turns[0].minyan : '', false));
   return out;
 }

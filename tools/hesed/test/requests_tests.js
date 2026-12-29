@@ -284,6 +284,8 @@ window.runRequestsTests = function () {
   const seen3 = lastText(G3);
   check('an open request is shown in full, with who asked and a phone', seen3.includes('*בקשה 4*\nשמחה · שבת פרשת ויחי (26.12)\n' + B + '\nאורח מחו"ל\n\nעולים:\n• אורח אחד\n\nמבקש/ת: יעקב כהן, ')
     && seen3.includes('050-3330001') && /בקשה אחת\.$/.test(seen3), seen3);
+  check('an open request has a WhatsApp link to who asked, and a cancelled one does not', /מבקש\/ת: יעקב כהן, [^\n]+\n💬 https:\/\/wa\.me\/972\d{9}(\n|$)/.test(seen3) && !reqLine_({ id: '9', status: 'בוטלה', name: 'דן', kind: 'שמחה', phone: '972500000001' }).includes('wa.me'), seen3);
+  check('the contact line: a mobile in any form, a foreign number, a landline, and nothing usable', reqContact_('050-0000001') === '💬 https://wa.me/972500000001' && reqContact_('500000001') === '💬 https://wa.me/972500000001' && reqContact_('+1 (202) 555-0100') === '💬 https://wa.me/12025550100' && /^☎️ /.test(reqContact_('02-5550100')) && !reqContact_('02-5550100').includes('wa.me') && ['', null, '123', 'אין'].every(x => reqContact_(x) === ''), ['050-0000001', '500000001', '+1 (202) 555-0100', '02-5550100', '', '123'].map(reqContact_));
   reset(); tap(G1, 'r:show:2026-12-12');
   check('a Shabbat with no requests', /אין בקשות לשבת הזו/.test(lastText(G1)), lastText(G1));
   reset(); tap(STRANGER, 'r:show:' + SH);
