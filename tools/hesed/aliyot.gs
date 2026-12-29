@@ -571,7 +571,7 @@ function alySave_(from, me, fixNames) {
   alyClearState_(from);
   if (!ok) return reply_(from, 'הרישום הזה כבר לא פתוח על שמך, ולא שמרתי. כתבו "גבאי" כדי לראות מה המצב.');
   alyLog_(from, st.fix ? 'רישום תוקן' : 'רישום נשמר', `${ses.minyan}, שבת ${ses.ymd}, ${alyCount_(st.aliyot)} עולים`);
-  return buttons_(from, `נשמר ✅ ${alyCount_(st.aliyot)} עולים, ${ses.minyan}, שבת ${ses.label}.\nתודה ${firstName_(me[0].name)}! זה הכול.\n\nנזכרתם בטעות? אפשר לתקן גם עכשיו, כותבים רק את השורה, למשל:\nרביעי: דוד לוי`,
+  return buttons_(from, `נשמר ✅ ${alyCount_(st.aliyot)} עולים, ${ses.minyan}, שבת ${ses.label}.\nתודה ${firstName_(me[0].name)}! זה הכול.\n\nנזכרתם בטעות? אפשר לתקן גם עכשיו, כותבים רק את השורה, למשל:\nרביעי: דוד לוי` + alyLinkLine_('הרישום בגיליון', ALY_TABS_.ali[0]),
     [[ALY_ACT_ + 'fix:' + ses.id, 'לתקן את הרישום']]);
 }
 
@@ -701,7 +701,7 @@ function alyStatus_(from, me) {
   const l = alyLatest_(me);
   const help = '\n\nגבאי: המצב של השבת האחרונה\nגבאי תיקון: לתקן רישום שנשמר' +
     '\nמי עלה בשבת ויגש: העולים של שבת מסוימת (אפשר גם תאריך)\nמתי עלה דוד לוי: העלייה האחרונה שלו' +
-    (typeof reqMessage_ === 'function' ? '\nבקשות: בקשות לעלייה לשבתות הקרובות' : '');
+    (typeof reqMessage_ === 'function' ? '\nבקשות: בקשות לעלייה לשבתות הקרובות' : '') + alyLinkLine_('הגיליון', ALY_TABS_.ali[0]);
   if (!l.all.length) return reply_(from, 'עוד אין שבת פתוחה לרישום. במוצאי שבת תגיע אליך הודעה.' + help);
   const line = s => `• ${s.minyan}: ${s.status}${s.gabbai ? ` (${s.gabbai})` : ''}`;
   const open = l.mine.filter(s => s.status !== ALY_ST_.saved).slice(0, 3);
@@ -901,6 +901,18 @@ function alyWhen_(from, asked, tail) {
 }
 
 // ---------- גיליון ----------
+
+/**
+ * קישור ללשונית בגיליון העליות, רק בהודעות לגבאים. הכתובת נבנית מה-Script property: מזהה הגיליון לא כתוב בקוד.
+ * אין לשונית כזו: קישור לגיליון עצמו. תקלה: ''.
+ */
+function alyLink_(tab) {
+  try {
+    const id = props_('ALIYOT_SHEET_ID'), sh = id && tab ? alySs_().getSheetByName(tab) : null;
+    return id ? `https://docs.google.com/spreadsheets/d/${id}/edit` + (sh ? `#gid=${sh.getSheetId()}` : '') : '';
+  } catch (e) { return ''; }
+}
+function alyLinkLine_(what, tab) { const url = alyLink_(tab); return url ? `\n\n📋 ${what}:\n${url}` : ''; }
 
 function alySs_() {
   const id = props_('ALIYOT_SHEET_ID');

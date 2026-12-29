@@ -1,14 +1,16 @@
 // In-memory stand-ins for the Apps Script services hesed.gs uses. Test only.
 (function () {
   const sheets = {};
+  let nextGid = 100;
   function makeSheet(name) {
+    const gid = nextGid++;
     const data = [], text = new Set();       // text: cells formatted as plain text, as 'row,col'
     // Like the real service: outside a plain-text cell, digits become a number ("050..." loses its 0) and yyyy-MM-dd a date.
     // On only where a test asks for it (__typedSheets): the older tests compare the values as they were written
     const typed = (row, col, v) => (!window.__typedSheets || typeof v !== 'string' || text.has(row + ',' + col) ? v :
       /^\d{1,15}$/.test(v) ? Number(v) : /^\d{4}-\d\d-\d\d$/.test(v) ? new Date(v + 'T00:00:00+02:00') : v);
     const sh = {
-      _data: data, name,
+      _data: data, name, getSheetId: () => gid,
       // appendRow parses its values even in a column formatted as text
       appendRow(r) { data.push(r.map(v => typed(0, 0, v))); },
       getLastRow: () => data.length,

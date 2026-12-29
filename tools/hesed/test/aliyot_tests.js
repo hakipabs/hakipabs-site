@@ -135,6 +135,8 @@ window.runAliyotTests = function () {
     && tab('עליות')[8][4] === 'מפטיר' && tab('עליות')[8][5] === 'יששכר ה' && tab('עליות')[1][7] instanceof Date, tab('עליות'));
   check('the session is saved', ses(1)[4] === 'נרשם' && ses(1)[6] === 'דוד כהן' && ses(1)[8] === '', ses(1));
   check('the gabbai is thanked, told it is done, and can fix', /נשמר ✅ 8 עולים/.test(lastText(G1)) && /תודה דוד! זה הכול/.test(lastText(G1)) && btnIds(G1).join() === 'g:fix:1' && btnTitles(G1).every(t => t.length <= 20), last(G1));
+  const gidA = n => __books.aly1[n].getSheetId();
+  check('saved: a link to the record in the sheet, built from the property', lastText(G1).endsWith('\n\n📋 הרישום בגיליון:\nhttps://docs.google.com/spreadsheets/d/aly1/edit#gid=' + gidA('עליות')), lastText(G1));
   reset(); itap(G1, 'g:save');
   check('a second "save" stores nothing', /אין רישום שמחכה לשמירה/.test(lastText(G1)) && tab('עליות').length === 9, lastText(G1));
   reset();
@@ -156,7 +158,9 @@ window.runAliyotTests = function () {
   check('after cancelling, text is not taken', text(G3, 'א\nב') === 'skip' && __sent.length === 0, __sent);
 
   // 8. Status, and a gabbai who walked away
+  check('the link: no such tab opens the sheet itself; no sheet id, or no access, gives nothing', alyLink_('אין כזו') === 'https://docs.google.com/spreadsheets/d/aly1/edit' && (props.setProperty('ALIYOT_SHEET_ID', ''), alyLink_('עליות') === '') && (props.setProperty('ALIYOT_SHEET_ID', 'aly1'), __denyBook = 'aly1', alyLink_('עליות') === '') && (__denyBook = null, alyLinkLine_('x', 'עליות').startsWith('\n\n📋 x:\nhttps://')), alyLink_('אין כזו'));
   reset(); text(G3, 'גבאי');
+  check('"גבאי" ends with a link to the sheet', lastText(G3).endsWith('\n\n📋 הגיליון:\nhttps://docs.google.com/spreadsheets/d/aly1/edit#gid=' + gidA('עליות')), lastText(G3));
   check('"גבאי" shows both minyanim', /רישום העליות/.test(lastText(G3)) && lastText(G3).includes(`• ${A}: נרשם (דוד כהן)`) && lastText(G3).includes(`• ${B}: ממתין`), lastText(G3));
   check('with a button for the gabbai\'s own open minyan', btnIds(G3).join() === 'g:yes:2' && btnTitles(G3)[0] === 'לרשום עכשיו', last(G3));
   reset(); text(G1, 'עליות');

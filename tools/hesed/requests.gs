@@ -530,6 +530,12 @@ function reqDatesParts_(shabbatYmd, cal, minyanim) {
     .concat(list.map(d => [`*${d.name}*`].concat(d.lines, [`עלה לאחרונה: ${d.last || 'לא מצאתי ברישום'}`, reqContact_(d.phone)]).filter(Boolean).join('\n')));
 }
 
+/** קישור לכרטיסי המתפללים, אחרי הרשימה שגבאי רואה: שם נמצאות ההודעות האישיות לגבאים. בלי כרטיסים: []. */
+function reqSheet_() {
+  const url = reqCards_() ? alyLink_(CARD.people[0]) : '';
+  return url ? [`📋 כרטיסי המתפללים, עם ההודעות האישיות לגבאים:\n${url}`] : [];
+}
+
 /** המניינים שכבר קיבלו את המועדים לשבת הזו. נשמרת רק השבת האחרונה. */
 function reqTold_(shabbatYmd) {
   const s = JSON.parse(props_('CARD_DATES_TOLD') || '{}');
@@ -574,9 +580,9 @@ function reqShow_(from, ymd) {
   const cal = reqCal_(ymd);
   const head = `*בקשות לעלייה · ${reqWhen_((rows[0] && rows[0].label) || (cal && cal.label) || '', ymd)}*`;
   const mns = me.map(g => g.minyan), dates = reqDatesParts_(ymd, cal, mns).concat(reqJoyParts_(ymd, cal, mns));
-  if (!rows.length) return reqSendLong_(from, dates.length ? dates.concat(['אין בקשות לשבת הזו במניין שלך.']) : [head, 'אין בקשות לשבת הזו במניין שלך.']);
+  if (!rows.length) return reqSendLong_(from, (dates.length ? dates.concat(['אין בקשות לשבת הזו במניין שלך.']) : [head, 'אין בקשות לשבת הזו במניין שלך.']).concat(reqSheet_()));
   const n = rows.filter(r => r.status === REQ_ST_.open).length;
-  return reqSendLong_(from, [head].concat(rows.map(reqLine_), [n === 1 ? 'בקשה אחת.' : `${n} בקשות.`], dates));
+  return reqSendLong_(from, [head].concat(rows.map(reqLine_), [n === 1 ? 'בקשה אחת.' : `${n} בקשות.`], dates, reqSheet_()));
 }
 
 /** "בקשות" מגבאי: כל הבקשות לשבתות הקרובות, והמועדים לקראת השבת הבאה. */
@@ -588,13 +594,13 @@ function reqShowAll_(from) {
   const sh = reqNextShabbat_(alyParts_(alyNow_())), mns = me.map(g => g.minyan), cal = reqCards_() || reqJoyOn_() ? reqCal_(sh) : null;
   const dates = reqDatesParts_(sh, cal, mns).concat(reqJoyParts_(sh, cal, mns));
   const foot = 'לפני כל שבת שיש לקראתה בקשות, מועדים או ברכות מזל טוב נשלח אליך סיכום.';
-  if (!rows.length) return reqSendLong_(from, ['אין כרגע בקשות לעלייה לשבתות הקרובות.'].concat(dates, [foot]));
+  if (!rows.length) return reqSendLong_(from, ['אין כרגע בקשות לעלייה לשבתות הקרובות.'].concat(dates, reqSheet_(), [foot]));
   const parts = [];
   rows.forEach((r, i) => {
     if (!i || rows[i - 1].ymd !== r.ymd) parts.push(`*בקשות לעלייה · ${reqWhen_(r.label, r.ymd)}*`);
     parts.push(reqLine_(r));
   });
-  return reqSendLong_(from, parts.concat(dates, [foot]));
+  return reqSendLong_(from, parts.concat(dates, reqSheet_(), [foot]));
 }
 
 /** כמה חלקים בהודעה אחת, ואם היא ארוכה מדי: בכמה הודעות. */

@@ -288,8 +288,9 @@ window.runRequestsTests = function () {
   check('the contact line: a mobile in any form, a foreign number, a landline, and nothing usable', reqContact_('050-0000001') === '💬 https://wa.me/972500000001' && reqContact_('500000001') === '💬 https://wa.me/972500000001' && reqContact_('+1 (202) 555-0100') === '💬 https://wa.me/12025550100' && /^☎️ /.test(reqContact_('02-5550100')) && !reqContact_('02-5550100').includes('wa.me') && ['', null, '123', 'אין'].every(x => reqContact_(x) === ''), ['050-0000001', '500000001', '+1 (202) 555-0100', '02-5550100', '', '123'].map(reqContact_));
   reset(); tap(G1, 'r:show:2026-12-12');
   check('a Shabbat with no requests', /אין בקשות לשבת הזו/.test(lastText(G1)), lastText(G1));
+  check('with no cards tab there is no link to the sheet', !seen3.includes('docs.google') && !lastText(G1).includes('docs.google'), lastText(G1));
   reset(); tap(STRANGER, 'r:show:' + SH);
-  check('someone who is not a gabbai is told so', /רק לגבאים/.test(lastText(STRANGER)), lastText(STRANGER));
+  check('someone who is not a gabbai is told so', /רק לגבאים/.test(lastText(STRANGER)) && !lastText(STRANGER).includes('docs.google'), lastText(STRANGER));
   reset();
   check('"בקשות" from a gabbai is handled', text(G3, 'בקשות') === 'handled');
   check('all the coming Shabbatot of that minyan', lastText(G3).includes('שבת פרשת ויחי (26.12)') && lastText(G3).includes('*בקשות לעלייה · שבת פרשת שמות (2.1)*') && lastText(G3).includes('*בקשה 3*')

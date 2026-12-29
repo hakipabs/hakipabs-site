@@ -325,10 +325,11 @@ window.runCardsTests = function (pageCards) {
   const tap9 = (from, payload) => doPost({ postData: { contents: JSON.stringify({ k: 'k123', payload: { entry: [{ changes: [{ value: { contacts: [], messages: [{ id: 'd' + Math.random(), from, type: 'button', button: { payload, text: 'x' } }] } }] }] } }) } }).text;
   check('dates: the button shows them, with the new one', tap9(G1, 'r:show:' + SH9) === 'handled' && txt9(G1).startsWith('*מועדים מהכרטיסים · שבת פרשת בא (16.1)*\n\n*ראובן כהן*\n🕯 יארצייט: יעקב בן משה (אבא)') && /עלה לאחרונה: פרשת ויחי/.test(txt9(G1)) && txt9(G1).includes('*דן גד*') && !txt9(G1).includes('שמעון לוי') && txt9(G1).includes('אין בקשות לשבת הזו'), txt9(G1));
   check('dates: a WhatsApp link under a person with a phone, and no empty line without one', /\*ראובן כהן\*\n(?:.+\n)+עלה לאחרונה: [^\n]+\n💬 https:\/\/wa\.me\/972500000011\n\n/.test(txt9(G1)) && /\*דן גד\*\n[^\n]+\nעלה לאחרונה: [^\n]+\n\n/.test(txt9(G1)) && (txt9(G1).match(/wa\.me/g) || []).length === 1, txt9(G1));
+  check('dates: the list ends with a link to the cards tab, where the personal notes are', txt9(G1).endsWith('\n\n📋 כרטיסי המתפללים, עם ההודעות האישיות לגבאים:\nhttps://docs.google.com/spreadsheets/d/aly1/edit#gid=' + __books.aly1['מתפללים'].getSheetId()), txt9(G1));
   __sent.length = 0; tap9(G2, 'r:show:' + SH9);
   check('dates: the other minyan sees its own, and who prays in both', txt9(G2).includes('*שמעון לוי*') && txt9(G2).includes('*לוי ישראלי*') && !txt9(G2).includes('ראובן כהן') && txt9(G2).includes('עלה לאחרונה: לא מצאתי ברישום'), txt9(G2));
   __sent.length = 0; tap9('972503330009', 'r:show:' + SH9);
-  check('dates: only a gabbai sees them', /רק לגבאים/.test(txt9('972503330009')) && !/יארצייט/.test(txt9('972503330009')), txt9('972503330009'));
+  check('dates: only a gabbai sees them', /רק לגבאים/.test(txt9('972503330009')) && !/יארצייט|docs\.google/.test(txt9('972503330009')), txt9('972503330009'));
   // together with a request, and a request that comes after the dates
   props.setProperty('CARD_DATES_TOLD', ''); __sent.length = 0;
   const ask9 = (id, mn) => reqTab_().appendRow([id, '', SH9, 'פרשת בא', mn, 'שמחה', 'דן לוי', '972503330002', 'דן בן משה', 'הולדת בת', 'פתוחה', '', '']);
