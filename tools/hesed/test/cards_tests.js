@@ -90,6 +90,8 @@ window.runCardsTests = function (pageCards) {
   let p = people()[0], d = dates();
   check('an old reply, from before the new questions, becomes one card', people().length === 1 && p['מספר'] === '1' && p['שם מלא'] === 'ראובן ישראלי' && p['טלפון'] === '0503330001' && p['מניין'] === "מניין ב'" && p['מייל'] === 'old@example.com' &&
     p['נשוי'] === '' && p['תאריך לידה'] === '' && p['עודכן מהטופס'] === '2026-10-31 22:04', p);
+  const head = () => __books.aly1['מתפללים']._data[0];
+  check('the WhatsApp column sits right after the phone, with a link that opens a chat', head().indexOf('וואטסאפ') === head().indexOf('טלפון') + 1 && head().filter(h => h === 'וואטסאפ').length === 1 && p['וואטסאפ'] === 'https://wa.me/972503330001', [head(), p]);
   const raw = (n, h) => { const t = __books.aly1[n]._data; return t[1][t[0].indexOf(h)]; };
   check('phone and dates are kept as text, with the leading 0', raw('מתפללים', 'טלפון') === '0503330001' && raw('תאריכים', 'תאריך לידה') === 'כ"ה תמוז תשנ"ו' && raw('מתפללים', 'מספר') === '1', [raw('מתפללים', 'טלפון'), raw('תאריכים', 'תאריך לידה')]);
   cell('מתפללים', 1, 'טלפון', 503330001); cardsSync();
@@ -140,10 +142,16 @@ window.runCardsTests = function (pageCards) {
   check('a son with the same phone, and a namesake with another phone, get their own cards', JSON.stringify(people().map(x => x['מספר'])) === '["1","2","3"]' && people()[1]['שם מלא'] === 'שמעון ישראלי', people());
   __books.aly1['מתפללים']._data.push(['', 'יהודה כהן']);
   cardsSync();
-  check('a person added by hand gets a number', people()[3]['מספר'] === '4', people()[3]);
+  check('a person added by hand gets a number, and no link while there is no phone', people()[3]['מספר'] === '4' && people()[3]['וואטסאפ'] === '', people()[3]);
   reply({ 'חותמת זמן': new Date('2026-12-28T13:00:00+02:00'), 'שם מלא': 'יהודה  כהן', 'טלפון נייד': '0503330004' });
   cardsSync();
-  check('and his reply fills the same card', people().length === 4 && people()[3]['טלפון'] === '0503330004', people());
+  check('and his reply fills the same card, with the link', people().length === 4 && people()[3]['טלפון'] === '0503330004' && people()[3]['וואטסאפ'] === 'https://wa.me/972503330004', people());
+  cell('מתפללים', 4, 'טלפון', '02-5550100'); cell('מתפללים', 1, 'וואטסאפ', 'typed by hand');
+  cardsSync();
+  check('a landline gets no link, and a link changed by hand is put back', people()[3]['וואטסאפ'] === '' && people()[0]['וואטסאפ'] === 'https://wa.me/972503330001', people());
+  { const t = __books.aly1['מתפללים']._data, c = t[0].indexOf('וואטסאפ'); t.forEach(r => r.splice(c, 1)); }
+  cardsSync();
+  check('a deleted WhatsApp column comes back after the phone, filled', head().indexOf('וואטסאפ') === head().indexOf('טלפון') + 1 && people()[1]['וואטסאפ'] === 'https://wa.me/972503330001' && people()[3]['וואטסאפ'] === '' && people()[3]['מייל'] === '', [head(), people()]);
   __books.aly1['מתפללים']._data.splice(3, 1);
   cardsSync();
   check('a deleted card does not come back', people().length === 3, people());

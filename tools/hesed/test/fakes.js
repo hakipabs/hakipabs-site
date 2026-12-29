@@ -18,6 +18,11 @@
       insertRowsAfter: (row, n) => { window.__maxRows = Math.max(window.__maxRows || 1000, row + n); },
       setFrozenRows() {},
       deleteRow(r) { data.splice(r - 1, 1); },
+      insertColumnAfter(c) {
+        data.forEach(r => { if (r.length > c) r.splice(c, 0, ''); });
+        const moved = [...text].map(k => k.split(',').map(Number)).map(([r, k]) => r + ',' + (k > c ? k + 1 : k));
+        text.clear(); moved.forEach(k => text.add(k));
+      },
       getDataRange() { return { getValues: () => data.map(r => r.slice()) }; },
       getRange(row, col, nr = 1, nc = 1) {
         if (nr > 1 || nc > 1 || typeof row === 'number') { if (row + nr - 1 > sh.getMaxRows()) throw new Error('range outside the sheet'); }
