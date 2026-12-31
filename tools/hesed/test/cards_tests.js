@@ -367,6 +367,12 @@ window.runCardsTests = function (pageCards) {
   check('mazal tov: a member with no fixed minyan, and a family nobody knows, go to everyone', j9(3).minyan === '' && j9(3).note === 'אולי: נעם אלמוג' && j9(4).minyan === '' && j9(4).note === 'לא מצאתי באיזה מניין', [j9(3), j9(4)]);
   check('mazal tov: a grandfather named later in the text is found too', j9(5).minyan === A9 && j9(5).note.startsWith('ראובן כהן'), j9(5));
   check('mazal tov: a name that is only in the record of olim does not decide the minyan', (oleh('2027-01-09', 'פרשת וארא', 'שני', 'גדי שקד'), page9(['לרינה וגדי שקד להולדת הנכד']), joyAt(SH9)[0].minyan === '' && joyAt(SH9)[0].note === "אולי: גדי שקד (מניין א')"), joyAt(SH9));
+  page9(['למשפחות זמיר ואלמוג להולדת הנכד, בן לנריה ויהודית', 'למשפחות בן-דוד וזמיר להולדת הנכדה']);
+  check('mazal tov: "למשפחות" names several families, and each is a hint', joyAt(SH9)[0].minyan === '' && joyAt(SH9)[0].note === 'אולי: נעם אלמוג' && joyAt(SH9)[1].minyan === '' && joyAt(SH9)[1].note === "אולי: אביחי בן דוד (מניין ב')", joyAt(SH9));
+  const gab9 = __books.aly1['גבאים']._data, gabWas9 = gab9.map(r => r[2]);
+  gab9.forEach(r => { r[2] = String(r[2]).replace(/'/g, ''); }); page9(['לחיה ושמעון לוי להולדת הנין', 'למשפחת כהן להולדת הבת']);
+  check('mazal tov: the minyan is found also when the gabbaim tab writes it without the apostrophe', joyAt(SH9)[0].minyan === 'מניין ב' && joyAt(SH9)[0].note.startsWith('שמעון לוי (מניין ב)') && joyAt(SH9)[1].note.includes('ראובן כהן (מניין א)'), joyAt(SH9));
+  gab9.forEach((r, i) => { r[2] = gabWas9[i]; }); forget();
   page9(['למשפחת זמיר להולדת הבת'], 'וארא-2027-01-06.pdf');
   check('mazal tov: last week\'s page is not used, and neither is a page without a date', !joyAt(SH9).length && (page9(['למשפחת זמיר'], 'בא.pdf'), !joyAt(SH9).length), joyAt(SH9));
   props.setProperty('CARD_DATES_TOLD', JSON.stringify({ ymd: SH9, minyanim: [A9, B9] })); __sent.length = 0; ['1', '2', '3'].forEach(id => reqRows_().filter(r => r.id === id).forEach(r => reqSet_(r, 'seen', r.status)));

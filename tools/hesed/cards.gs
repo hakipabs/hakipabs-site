@@ -567,8 +567,9 @@ function cardFolk_(olim) {
     const same = out.find(o => o.words.some(a => p.words.some(b => a[0] === b[0] && cardFamily_(a) === cardFamily_(b))));
     if (!same) out.push(p); else if (sure && same.sure && same.minyan !== minyan) same.minyan = '';     // גבאי בשני המניינים
   };
+  const minyanOf = v => (real.find(g => alyKey_(g.minyan) === alyKey_(v)) || { minyan: '' }).minyan;   // "מניין א'" בכרטיס = "מניין א" בלשונית "גבאים"
   if (cardReady_()) cardTable_('people').rows.filter(r => r.get('שם מלא')).forEach(r =>
-    add([r.get('שם מלא')].concat(r.get('שמות נוספים').split(/[,\n]/)), real.some(g => g.minyan === r.get('מניין')) ? r.get('מניין') : '', true, r.get('טלפון')));
+    add([r.get('שם מלא')].concat(r.get('שמות נוספים').split(/[,\n]/)), minyanOf(r.get('מניין')), true, r.get('טלפון')));
   const cards = out.length;
   real.forEach(g => { if (!out.slice(0, cards).some(o => o.words.some(a => { const b = alyWords_(alyKey_(g.name)); return a[0] === b[0] && cardFamily_(a) === cardFamily_(b); }))) add([g.name], g.minyan, true, g.phone); });
   olim.forEach(p => add([p.name], p.turns.every(t => t.minyan === p.turns[0].minyan) ? p.turns[0].minyan : '', false));
@@ -582,10 +583,11 @@ function cardFamily_(words) { const n = words.length; return words.slice(n > 2 &
 function cardWho_(text, folk) {
   const flat = s => alyKey_(String(s).replace(/[()\u05BE-]/g, ' ')), bare = w => [w, w.replace(/^ו/, ''), w.replace(/^ו?ל/, '')];
   const groups = text.split(CARD_SPLIT_RE_).map(g => [].concat(...flat(g).split(' ').map(bare)));
-  const families = text.split(new RegExp('\\s' + CARD_EVENT_))[0].replace(/\([^)]*\)/g, ' ').replace(/\sו?ל?משפחת[וםןה]\S*/g, ' ').split(',').map(g => {
-    const w = flat(g).split(' ').filter(Boolean), at = w.findIndex(x => /^ו?ל?משפחת$/.test(x));
-    return at >= 0 ? w.slice(at + 1).join(' ') : w.length > 1 ? cardFamily_(w) : '';
-  }).filter(Boolean);
+  const families = [].concat(...text.split(new RegExp('\\s' + CARD_EVENT_))[0].replace(/\([^)]*\)/g, ' ').replace(/\sו?ל?משפחת[וםןה]\S*/g, ' ').split(',').map(g => {
+    const w = flat(g).split(' ').filter(Boolean), at = w.findIndex(x => /^ו?ל?משפחו?ת$/.test(x)), rest = w.slice(at + 1).join(' ');
+    if (at >= 0 && /ות$/.test(w[at])) return rest.split(/\sו/);       // "למשפחות עברי ודנן": כמה משפחות בברכה אחת
+    return [at >= 0 ? rest : w.length > 1 ? cardFamily_(w) : ''];
+  })).filter(Boolean);
   const full = folk.filter(p => p.words.some(w => groups.some(g => g.indexOf(w[0]) >= 0 && cardFamily_(w).split(' ').every(x => g.indexOf(x) >= 0))));
   return { full, family: folk.filter(p => p.words.some(w => families.indexOf(cardFamily_(w)) >= 0)) };
 }
