@@ -269,5 +269,33 @@ window.runTests = function () {
   check('the coordinator is the only volunteer', /חוץ ממך/.test(lastText(COORD)) && last(COORD).type === 'text', lastText(COORD));
   check('nothing was opened', tab('קריאות').length === 1 && text(COORD, 'מתי מנחה') === 'skip', tab('קריאות'));
 
+  // 16. The log says who: every tap, every typed command, and every volunteer a call went to
+  __resetSheets(TABS_);
+  tab('רכזים').push(['שרה הרכזת', '050-1110001']);
+  const lg = () => tab('יומן').slice(1), has = (phone, ev, det, name) => lg().some(r => String(r[1]) === phone && r[2] === ev && (det === undefined || r[3] === det) && (name === undefined || r[4] === name));
+  check('log: the header has a name column', tab('יומן')[0].join() === 'זמן,טלפון,אירוע,פרטים,שם', tab('יומן')[0]);
+  text(A, 'חסד', 'Yossi'); itap(A, 'h:join', 'Yossi'); text(B, 'חסד הצטרפות דוד לוי');
+  check('log: "חסד" from someone who is not registered', has(A, 'פקודה: חסד', 'לא רשום/ה', ''), lg());
+  check('log: the join tap, and the joining with the name', has(A, 'לחיצה: להצטרף כמתנדב/ת') && has(A, 'הצטרפות', 'Yossi', 'Yossi') && has(B, 'הצטרפות', 'דוד לוי', 'דוד לוי'), lg());
+  text(COORD, 'קריאה'); text(COORD, 'ביטול'); text(COORD, 'קריאות');
+  check('log: the coordinator starts a call, stops, and asks for the list, by name', has(COORD, 'התחלת פתיחת קריאה', '', 'שרה הרכזת') && has(COORD, 'פתיחת קריאה בוטלה', 'בהודעה', 'שרה הרכזת')
+    && has(COORD, 'פקודה: קריאות', '', 'שרה הרכזת'), lg());
+  __failFor[B + ':template'] = 131026;
+  text(COORD, 'ארוחה ליולדת, מחר 18:00, צפון, משפחת כהן הדקל 5'); itap(COORD, 'h:send');
+  delete __failFor[B + ':template'];
+  check('log: who the call went to, and who it did not reach, each by name', has(COORD, 'לחיצה: שלח למתנדבים', '', 'שרה הרכזת') && has(A, 'קריאה 1 נשלחה אליו/ה', '', 'Yossi')
+    && lg().some(r => String(r[1]) === B && r[2] === 'קריאה 1 לא נשלחה' && /131026/.test(r[3]) && r[4] === 'דוד לוי') && has(COORD, 'קריאה 1 נפתחה', 'נשלחה ל-1 מתוך 2', 'שרה הרכזת'), lg());
+  tap(B, 'h:pass:1'); tap(A, 'h:take:1'); tap(B, 'h:take:1'); tap(STRANGER, 'h:take:1'); itap(COORD, 'h:ack:1');
+  check('log: "not this time" is kept, with the call', has(B, 'לחיצה: לא הפעם', 'קריאה 1', 'דוד לוי'), lg());
+  check('log: the take, the late take, and a take by someone who is not a volunteer', has(A, 'לחיצה: אני לוקח/ת', 'קריאה 1', 'Yossi') && has(A, 'לקח/ה קריאה 1') && has(B, 'קריאה 1 לא נלקחה', 'כבר נלקחה', 'דוד לוי')
+    && has(STRANGER, 'קריאה 1 לא נלקחה', 'לא רשום/ה כמתנדב/ת', ''), lg());
+  check('log: the coordinator saw the update', has(COORD, 'לחיצה: קיבלתי', 'קריאה 1', 'שרה הרכזת'), lg());
+  itap(A, 'h:done:1'); itap(A, 'h:nonsense');
+  check('log: done, and a button nobody knows', has(A, 'לחיצה: סיימתי', 'קריאה 1', 'Yossi') && has(A, 'קריאה 1 בוצעה') && has(A, 'לחיצה: כפתור לא מוכר'), lg());
+  tab('יומן')[0].length = 4; delete logHeadDone__.hesed; text(COORD, 'קריאות');
+  check('log: a sheet from before the name column gets its heading', tab('יומן')[0][4] === 'שם', tab('יומן')[0]);
+  const before16 = lg().length; __sheets['יומן'].appendRow = () => { throw new Error('full'); };
+  check('log: a log that cannot be written stops nothing', text(COORD, 'קריאות') === 'handled' && /קריאות/.test(lastText(COORD)) && lg().length === before16, lastText(COORD));
+
   return results;
 };

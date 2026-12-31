@@ -41,7 +41,7 @@ const TABS_ = {
   coord: ['רכזים', ['שם', 'טלפון']],
   vol: ['מתנדבים', ['שם', 'טלפון', 'פעיל', 'הצטרף', 'עודכן']],
   calls: ['קריאות', ['מספר', 'נפתחה', 'רכז', 'סוג', 'מועד', 'אזור', 'פרטים', 'סטטוס', 'נשלחה ל', 'לקח/ה', 'טלפון', 'נלקחה', 'בוצעה']],
-  log: ['יומן', ['זמן', 'טלפון', 'אירוע', 'פרטים']],
+  log: ['יומן', ['זמן', 'טלפון', 'אירוע', 'פרטים', 'שם']],
 };
 const ST_ = { open: 'פתוחה', taken: 'נלקחה', done: 'בוצעה', cancelled: 'בוטלה' };
 const DONE_RE_ = /^(בוצע|בוצעה|סיימתי|סיום)(\s+(\d+))?$/;   // אחרי המילה "חסד": "חסד בוצע 12"
@@ -181,6 +181,7 @@ function handleVolunteerText_(from, text, profileName, coord) {
   if (dm) { doneCall_(from, dm[3] || ''); return true; }
   const vol = findVolunteer_(from);
   const head = coord ? coordHelp_() + '\n\n' : '';
+  log_(from, 'פקודה: חסד', vol && vol.active ? 'מתנדב/ת רשום/ה' : 'לא רשום/ה', (coord && coord.name) || (vol && vol.name) || '');
   if (vol && vol.active) {
     buttons_(from, head + 'את/ה רשום/ה כמתנדב/ת במערך החסד ✅\nכשתיפתח קריאה תגיע אליך הודעה.', [[ACT_ + 'leave', 'להסיר אותי']]);
   } else {
@@ -224,6 +225,7 @@ function takeCall_(from, id, profileName) {
   } finally {
     lock.releaseLock();
   }
+  if (outcome !== 'won') log_(from, `קריאה ${id} לא נלקחה`, TAKE_WHY_[outcome], (vol && vol.name) || '');
   switch (outcome) {
     case 'not-volunteer': return reply_(from, 'רק מתנדבים רשומים יכולים לקחת קריאות. ' + JOIN_HINT_);
     case 'missing': return reply_(from, 'לא מצאתי את הקריאה הזו.');
@@ -294,16 +296,17 @@ function handleCoordinatorText_(from, coord, text) {
   const t = norm_(text);
   const st = getState_(from);
   if (/^(ביטול|בטל)$/.test(t)) {
-    if (st) { clearState_(from); reply_(from, 'בוטל. לא נשלח כלום.'); }
+    if (st) { clearState_(from); log_(from, 'פתיחת קריאה בוטלה', 'בהודעה', coord.name); reply_(from, 'בוטל. לא נשלח כלום.'); }
     else reply_(from, 'כדי לבטל קריאה שכבר נשלחה כתבו "ביטול" ואת מספר הקריאה, למשל: ביטול 12');
     return true;
   }
   const mc = t.match(/^(ביטול|בטל)\s+(?:קריאה\s+)?(\d+)$/);
   if (mc) { cancelCall_(from, mc[2]); return true; }
-  if (/^(קריאות|רשימה|סטטוס)$/.test(t)) { reply_(from, listCalls_()); return true; }
+  if (/^(קריאות|רשימה|סטטוס)$/.test(t)) { log_(from, 'פקודה: קריאות', '', coord.name); reply_(from, listCalls_()); return true; }
   if (st && st.step) { wizardStep_(from, st, text); return true; }
   if (/^(קריאה|קריאה חדשה)$/.test(t)) {
     setState_(from, { step: 'type' });
+    log_(from, 'התחלת פתיחת קריאה', '', coord.name);
     reply_(from, 'קריאה חדשה. מה צריך? (למשל: ארוחה ליולדת)\nבכל שלב אפשר לכתוב "ביטול".');
     return true;
   }
@@ -370,8 +373,9 @@ function sendCall_(from) {
   const ok = res.filter(r => r.ok).length;
   setCallSent_(id, ok);
   const failed = vols.filter((v, i) => !res[i].ok);
-  vols.forEach((v, i) => { if (!res[i].ok) log_(v.phone, `קריאה ${id} לא נשלחה`, `${res[i].code} ${res[i].err}`); });
-  log_(from, `קריאה ${id} נפתחה`, `נשלחה ל-${ok} מתוך ${vols.length}`);
+  vols.forEach((v, i) => (res[i].ok ? log_(v.phone, `קריאה ${id} נשלחה אליו/ה`, '', v.name)
+    : log_(v.phone, `קריאה ${id} לא נשלחה`, `${res[i].code} ${res[i].err}`, v.name)));
+  log_(from, `קריאה ${id} נפתחה`, `נשלחה ל-${ok} מתוך ${vols.length}`, coord.name);
   return reply_(from, `קריאה ${id} נשלחה ל-${ok} מתנדבים` +
     (failed.length ? ` (${failed.length} לא נשלחו, הפרטים בלשונית "יומן")` : '') +
     `. אעדכן ברגע שמישהו לוקח.\nלביטול: ביטול ${id}`);
@@ -421,10 +425,17 @@ function coordHelp_() {
 
 // ---------- כפתורים (המזהה מגיע לכאן בלי הקידומת "h:") ----------
 
+// כל לחיצה נרשמת ביומן, עם מי שלחץ: כך רואים גם מי לחץ "לא הפעם", ומי ניסה לקחת קריאה שכבר נלקחה
+const HESED_BTN_ = { send: 'שלח למתנדבים', abort: 'ביטול', take: 'אני לוקח/ת', done: 'סיימתי', pass: 'לא הפעם', ack: 'קיבלתי',
+  cancel: 'לבטל את הקריאה', join: 'להצטרף כמתנדב/ת', leave: 'להסיר אותי' };
+const TAKE_WHY_ = { 'not-volunteer': 'לא רשום/ה כמתנדב/ת', missing: 'הקריאה לא נמצאה', cancelled: 'הקריאה בוטלה', mine: 'כבר שלו/ה',
+  finished: 'כבר בוצעה', taken: 'כבר נלקחה' };
+
 function handleAction_(from, action, profileName) {
   const i = action.indexOf(':');
   const kind = i < 0 ? action : action.slice(0, i);
   const id = i < 0 ? '' : action.slice(i + 1);
+  log_(from, 'לחיצה: ' + (HESED_BTN_[kind] || 'כפתור לא מוכר'), /^\d+$/.test(id) ? 'קריאה ' + id : '');
   switch (kind) {
     case 'send': return sendCall_(from);
     case 'abort': clearState_(from); return reply_(from, 'בוטל. לא נשלח כלום.');
@@ -498,8 +509,35 @@ function setCallDone_(call) {
   sh.getRange(call.row, 13).setValue(new Date());
 }
 
-function log_(phone, event, details) {
-  try { tab_('log').appendRow([new Date(), phone || '', event, String(details || '').slice(0, 500)]); } catch (e) { Logger.log('%s %s %s', phone, event, details); }
+/**
+ * שורה ביומן: מתי, מי (טלפון ושם), מה קרה. name שלא נמסר: המספר מחופש ברכזים, במתנדבים ובגבאים.
+ * היומן לא מפיל שום דבר: תקלה בכתיבה נרשמת רק ביומן הריצה של Apps Script.
+ */
+function log_(phone, event, details, name) {
+  try {
+    const sh = tab_('log');
+    logHead_(sh, 'hesed');
+    sh.appendRow([new Date(), phone || '', event, String(details || '').slice(0, 500), clean_(name === undefined ? logName_(phone) : name, 60)]);
+  } catch (e) { Logger.log('%s %s %s', phone, event, details); }
+}
+
+/** גיליון שנוצר לפני שהייתה עמודת "שם": הכותרת מתווספת לבד, פעם אחת בכל ריצה. */
+const logHeadDone__ = {};
+function logHead_(sh, key) {
+  if (logHeadDone__[key]) return;
+  logHeadDone__[key] = true;
+  if (!sh.getRange(1, 5).getValue()) sh.getRange(1, 5).setValue(TABS_.log[1][4]);
+}
+
+function logName_(phone) {
+  if (!phone) return '';
+  try {
+    const c = findCoordinator_(phone);
+    if (c && c.name !== 'רכז/ת') return c.name;
+    const v = findVolunteer_(phone);
+    if (v && v.name) return v.name;
+    return typeof alyLogName_ === 'function' ? alyLogName_(phone) : '';
+  } catch (e) { return ''; }
 }
 
 // ---------- מצב שיחה עם רכז ----------

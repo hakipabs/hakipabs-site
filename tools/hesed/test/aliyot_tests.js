@@ -88,6 +88,8 @@ window.runAliyotTests = function () {
   check('template buttons carry the session id', t1.template && t1.template.components[1].parameters[0].payload === 'g:yes:1' && t1.template.components[2].parameters[0].payload === 'g:no:1', t1.template);
   check('the other minyan gets its own session', t3.template && t3.template.components[0].parameters[2].text === B && t3.template.components[1].parameters[0].payload === 'g:yes:2', t3);
   check('one message per gabbai, none to a row without a phone', sentTo(G1).length === 1 && sentTo(G2).length === 1 && sentTo(G3).length === 1 && __sent.length === 3, __sent.map(s => s.to));
+  check('who got the message is in the log, each gabbai by name', tab('יומן')[0][4] === 'שם' && tab('יומן').some(r => /^הפנייה לשבת 2026-12-19 נשלחה אליו\/ה$/.test(r[2]) && r[4] && String(r[1]) !== G2)
+    && tab('יומן').filter(r => /נשלחה אליו\/ה$/.test(r[2])).every(r => r[1] && r[3] && r[4]) && tab('יומן').some(r => r[1] === G2 && /לא נשלחה/.test(r[2]) && r[4]), tab('יומן'));
   check('the count of sent messages is kept; a failure is logged', ses(1)[5] === 1 && ses(2)[5] === 1 && tab('יומן').some(r => r[1] === G2 && /לא נשלחה/.test(r[2]) && /131026/.test(r[3])), [ses(1), tab('יומן')]);
   reset();
   check('the next tick does not send again', alyTick_(at('2026-12-19T18:30:00+02:00')) === 'sent' && alyTick_(at('2026-12-20T09:00:00+02:00')) === 'sent' && __sent.length === 0 && tab('שבתות').length === 3);
@@ -106,6 +108,9 @@ window.runAliyotTests = function () {
   // 5. "No" and "yes"
   reset();
   check('"no" is thanked and logged', tap(G2, 'g:no:1') === 'handled' && /שבוע טוב/.test(lastText(G2)) && ses(1)[4] === 'ממתין' && tab('יומן').some(r => r[1] === G2 && r[2] === 'לא היה גבאי'), lastText(G2));
+  check('the tap itself is logged, with the gabbai\'s name', tab('יומן').some(r => r[1] === G2 && r[2] === 'לחיצה: לא הייתי' && r[3] === 'שבת מספר 1' && r[4] === alyMine_(G2)[0].name), tab('יומן').slice(-3));
+  const n5 = tab('יומן').length; tap(STRANGER, 'g:yes:1');
+  check('a tap by someone who is not a gabbai is logged too, without a name', tab('יומן').length === n5 + 1 && tab('יומן')[n5][1] === STRANGER && tab('יומן')[n5][2] === 'לחיצה: כן, הייתי הגבאי' && tab('יומן')[n5][4] === '', tab('יומן').slice(n5));
   reset();
   check('"yes" is handled', tap(G1, 'g:yes:1') === 'handled');
   check('the session is taken by that gabbai', ses(1)[4] === 'בתהליך' && ses(1)[6] === 'דוד כהן' && ses(1)[7] === G1, ses(1));
@@ -113,6 +118,8 @@ window.runAliyotTests = function () {
     && /רק את השמות/.test(lastText(G1)) && lastText(G1).includes('אברהם כהן\nיצחק לוי') && !lastText(G1).includes('כהן\nלוי\nשלישי'), lastText(G1));
   reset(); tap(G2, 'g:yes:1');
   check('a second gabbai is told who is on it', /דוד כהן כבר רושם/.test(lastText(G2)) && ses(1)[7] === G1, lastText(G2));
+  check('the log keeps who opened the record and who came second', tab('יומן').some(r => r[1] === G1 && r[2] === 'התחלת רישום' && r[4] === 'דוד כהן')
+    && tab('יומן').some(r => r[1] === G2 && r[2] === 'הרישום לא נפתח' && /רושם\/ת עכשיו \(דוד כהן\)/.test(r[3]) && r[4] === alyMine_(G2)[0].name), tab('יומן').slice(-4));
   reset(); tap(G1, 'g:yes:99');
   check('a session that does not exist', /לא מצאתי/.test(lastText(G1)), lastText(G1));
 
@@ -153,6 +160,7 @@ window.runAliyotTests = function () {
   reset(); itap(G3, 'g:redo');
   check('"fix" asks for the names again', /מי עלה לתורה/.test(lastText(G3)) && tab('עליות').length === 9, lastText(G3));
   reset(); text(G3, 'ביטול');
+  check('stopping in the middle is logged, with the name', tab('יומן').some(r => r[1] === G3 && /בוטל באמצע$/.test(r[2]) && r[4] === alyMine_(G3)[0].name), tab('יומן').slice(-3));
   check('"cancel" frees the session for another gabbai', /לא שמרתי כלום/.test(lastText(G3)) && ses(2)[4] === 'ממתין' && ses(2)[6] === '' && ses(2)[7] === '' && tab('עליות').length === 9, [lastText(G3), ses(2)]);
   reset();
   check('after cancelling, text is not taken', text(G3, 'א\nב') === 'skip' && __sent.length === 0, __sent);
@@ -452,6 +460,9 @@ window.runAliyotTests = function () {
   a = q(G1, 'מי עלה בשבת האחרונה'); check('who: "last" skips a Shabbat with no names', /פרשת ויחי \(26\.12\)/.test(a) && /שבת פרשת שמות[^\n]*עוד לא נרשמה/.test(a), a);
   addSes(9, '2026-11-07', 'פרשת חיי שרה', A, 'נרשם'); addSes(10, '2026-11-07', 'פרשת חיי שרה', B, 'נרשם');
   [[9, A], [10, B]].forEach(([id, m]) => addAli(id, '2026-11-07', 'פרשת חיי שרה', m, Array.from({ length: 14 }, (_, i) => ['הוספה ' + i, 'שם ארוך '.repeat(7) + i, 'פרט '.repeat(18)])));
+  const nq = tab('יומן').length; text(G1, 'גבאי'); text(G1, 'מתי עלה דוד לוי');
+  check('what a gabbai asks is logged: the command and the question', tab('יומן').slice(nq).some(r => r[1] === G1 && r[2] === 'פקודה: גבאי' && r[4] === 'דוד כהן')
+    && tab('יומן').slice(nq).some(r => r[1] === G1 && r[2] === 'שאלה: מתי עלה' && r[3] === 'דוד לוי' && r[4] === 'דוד כהן'), tab('יומן').slice(nq));
   q(G1, 'מי עלה בשבת חיי שרה'); check('who: a very long Shabbat goes out as a message per minyan', __sent.length === 2 && __sent.every(m => m.text.body.length <= 4096), __sent.length);
 
   props.setProperty('ALIYOT_SHEET_ID', '');

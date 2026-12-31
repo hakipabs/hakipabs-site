@@ -250,6 +250,10 @@ window.runRequestsTests = function () {
   check('one message per gabbai, none to a row without a phone', sentTo(G1).length === 1 && sentTo(G2).length === 1 && sentTo(G3).length === 1 && __sent.length === 3, __sent.map(s => s.to));
   check('what the gabbaim saw is marked; next week is untouched', req(1)[11] === 'פתוחה' && req(2)[11] === 'פתוחה' && req(3)[11] === '', tab('בקשות').map(r => r[11]));
   check('the send is in the log', tab('יומן').some(r => r[2] === `סיכום בקשות: ${A}` && /2 בקשות, נשלח ל-2 מתוך 2/.test(r[3])), tab('יומן'));
+  check('the log names every gabbai who got it', [G1, G2, G3].every(g => tab('יומן').some(r => r[1] === g && r[2] === 'סיכום הבקשות לשבת 2026-12-26 נשלח אליו/ה' && r[3] === alyMine_(g)[0].minyan && r[4] === alyMine_(g)[0].name)), tab('יומן').slice(-6));
+  const nShow = tab('יומן').length; tap(G1, 'r:show:2026-12-26'); text(G1, 'בקשות');
+  check('the log says which gabbai opened the list, by the button and by the word', tab('יומן').slice(nShow).some(r => r[1] === G1 && r[2] === 'לחיצה: הצגת הבקשות' && r[3] === 'שבת 2026-12-26' && r[4] === 'דוד כהן')
+    && tab('יומן').slice(nShow).some(r => r[1] === G1 && r[2] === 'פקודה: בקשות' && r[4] === 'דוד כהן'), tab('יומן').slice(nShow));
   reset();
   check('the next tick has nothing new', reqTick_(at('2026-12-24T20:30:00+02:00')) === 'none' && __sent.length === 0);
 
@@ -302,6 +306,7 @@ window.runRequestsTests = function () {
   __failFor[G3 + ':template'] = 132001;
   reset();
   check('every send failed', reqTick_(at('2026-12-31T20:00:00+02:00')) === 'failed' && req(3)[11] === '', [req(3)]);
+  check('the log names the gabbai it did not reach', tab('יומן').some(r => /^סיכום הבקשות לשבת .* לא נשלח$/.test(r[2]) && /132001/.test(r[3]) && r[1] && r[4]), tab('יומן').slice(-3));
   check('the failure is in the log, with the code', tab('יומן').some(r => r[2] === `סיכום בקשות: ${B}` && /נשלח ל-0 מתוך 1 \(132001/.test(r[3])), tab('יומן').slice(-2));
   delete __failFor[G3 + ':template'];
   reset();
@@ -324,7 +329,11 @@ window.runRequestsTests = function () {
   REQ.maxCard = maxCard;
   check('long summary: the text first, then the buttons', sentTo(M3).length === 2 && sentTo(M3)[0].type === 'text' && /לבדיקה לפני שליחה/.test(sentTo(M3)[0].text.body)
     && btnIds(M3).join() === 'r:send,r:redo,r:abort', sentTo(M3).map(s => s.type));
-  itap(M3, 'r:abort');
+  const nAb = tab('יומן').length; itap(M3, 'r:abort');
+  check('a request stopped in the middle is logged, with the step and the name the member wrote', tab('יומן').slice(nAb).some(r => r[1] === M3 && r[2] === 'לחיצה: ביטול')
+    && tab('יומן').slice(nAb).some(r => r[1] === M3 && r[2] === 'בקשת עלייה בוטלה באמצע' && r[3] === 'בשלב: confirm' && r[4]), tab('יומן').slice(nAb));
+  check('the steps of a request are in the log: the start, the kind, the Shabbat, the send', ['התחלת בקשת עלייה', 'לחיצה: סוג האירוע', 'לחיצה: בחירת שבת', 'לחיצה: לשלוח את הבקשה'].every(ev => tab('יומן').some(r => r[1] === M1 && r[2] === ev))
+    && tab('יומן').some(r => r[1] === M1 && /^בקשת עלייה \d+$/.test(r[2]) && r[4]), tab('יומן').filter(r => r[1] === M1).map(r => r.slice(2)));
 
   props.setProperty('ALIYOT_SHEET_ID', '');
   __shabbatJson = null;

@@ -124,7 +124,7 @@ function cardIntake_(card) {
   if (n >= CARD.perHour) return { ok: false, error: 'busy' };
   cache.put(hour, String(n + 1), 3600);
   cardSave_([a]);
-  alyLog_(a.phone, 'כרטיס מתפלל נשמר מהאתר', a.part === 'me' ? 'הפרטים שלי' : 'מועדים');
+  alyLog_(a.phone, 'כרטיס מתפלל נשמר מהאתר', a.part === 'me' ? 'הפרטים שלי' : 'מועדים', a.name);
   return { ok: true };
 }
 

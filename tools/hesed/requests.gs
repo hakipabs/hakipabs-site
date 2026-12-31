@@ -77,7 +77,7 @@ function reqMessage_(m) {
     return true;
   }
   const t = reqNorm_(text);
-  if (REQ_LIST_RE_.test(t) && alyMine_(from).length) { reqShowAll_(from); return true; }   // "בקשות" מגבאי
+  if (REQ_LIST_RE_.test(t) && alyMine_(from).length) { alyLog_(from, 'פקודה: בקשות', 'הרשימה של כל השבתות'); reqShowAll_(from); return true; }   // "בקשות" מגבאי
   const cm = t.match(REQ_CANCEL_RE_);
   if (cm) { reqCancel_(from, cm[1]); return true; }
   if (st) return reqStep_(from, st, text, t);
@@ -96,12 +96,19 @@ function reqAsks_(t) { return t.split(' ').length <= 8 && REQ_RE_.test(t); }
 /** טקסט שמשתמש כתב ונכנס לגיליון: בלי סימן בהתחלה שהגיליון היה קורא כנוסחה. */
 function reqSafe_(s, max) { return clean_(String(s || '').replace(/^[\s=+@\-]+/, ''), max); }
 
+// כל לחיצה נרשמת ביומן, עם מי שלחץ: גבאי שפתח את הסיכום, ומתפלל בכל שלב של הבקשה (כך רואים איפה מי שהפסיק באמצע נעצר)
+const REQ_BTN_ = { show: 'הצגת הבקשות', start: 'בקשה חדשה', k: 'סוג האירוע', d: 'בחירת שבת', m: 'בחירת מניין', send: 'לשלוח את הבקשה', redo: 'להתחיל מחדש', abort: 'ביטול' };
+/** השם ליומן: גבאי מהלשונית "גבאים", ומתפלל באמצע בקשה לפי השם שכתב. */
+function reqLogName_(from, st) { return alyLogName_(from) || (st && st.who) || ''; }
+
 function reqAction_(from, action) {
   const i = action.indexOf(':');
   const kind = i < 0 ? action : action.slice(0, i), arg = i < 0 ? '' : action.slice(i + 1);
+  const st = reqState_(from);
+  alyLog_(from, 'לחיצה: ' + (REQ_BTN_[kind] || 'כפתור לא מוכר'), kind === 'k' ? (REQ.kinds[arg] || '') : kind === 'show' || kind === 'd' ? (arg === 'other' ? 'תאריך אחר' : `שבת ${arg}`) : '',
+    reqLogName_(from, st));
   if (kind === 'show') return reqShow_(from, arg);
   if (kind === 'start') return reqStart_(from);
-  const st = reqState_(from);
   if (!st) return reply_(from, 'הבקשה הזו כבר לא פתוחה: היא נשלחה, בוטלה, או שעבר זמן רב. ' + REQ_HINT_);
   switch (kind) {
     case 'k': if (!REQ.kinds[arg]) break; st.kind = arg; return reqAskDate_(from, st, '');
@@ -109,7 +116,7 @@ function reqAction_(from, action) {
     case 'm': return st.ymd ? reqPickMinyan_(from, st, arg) : reqStart_(from);
     case 'send': return reqSave_(from);
     case 'redo': return reqStart_(from);
-    case 'abort': reqClearState_(from); return reply_(from, 'בוטל, הבקשה לא נשלחה.');
+    case 'abort': reqClearState_(from); alyLog_(from, 'בקשת עלייה בוטלה באמצע', `בשלב: ${st.step}`, reqLogName_(from, st)); return reply_(from, 'בוטל, הבקשה לא נשלחה.');
   }
   return reqStart_(from);
 }
@@ -125,7 +132,9 @@ function reqStart_(from) {
     reqClearState_(from);
     return reply_(from, `יש לך כבר ${mine.length} בקשות פתוחות, וזה המספר הגדול ביותר. לבקשה נוספת אפשר לפנות לגבאי.` + open);
   }
-  reqPutState_(from, { step: 'kind', who: reqKnownName_(from) });
+  const who = reqKnownName_(from);
+  reqPutState_(from, { step: 'kind', who });
+  alyLog_(from, 'התחלת בקשת עלייה', '', who);
   return buttons_(from, '*בקשת עלייה לתורה*\nלקראת שמחה או יארצייט אפשר לבקש כאן עלייה. הבקשה נרשמת ומועברת לגבאי לפני השבת.' +
     open + '\n\nמה האירוע?', Object.keys(REQ.kinds).map(k => [REQ_ACT_ + 'k:' + k, REQ.kinds[k]]));
 }
@@ -234,7 +243,7 @@ const REQ_ASK_ = {
 
 /** הודעת טקסט ממי שבאמצע בקשה. false = ההודעה לא שייכת לבקשה, והיא ממשיכה לחסד או לבוט המידע. */
 function reqStep_(from, st, text, t) {
-  if (ALY_STOP_RE_.test(t)) { reqClearState_(from); reply_(from, 'בוטל, הבקשה לא נשלחה. ' + REQ_HINT_); return true; }
+  if (ALY_STOP_RE_.test(t)) { reqClearState_(from); alyLog_(from, 'בקשת עלייה בוטלה באמצע', `בשלב: ${st.step}`, reqLogName_(from, st)); reply_(from, 'בוטל, הבקשה לא נשלחה. ' + REQ_HINT_); return true; }
   if (REQ_AGAIN_RE_.test(t)) { reqStart_(from); return true; }
   if (HESED_RE_.test(t) || LEAVE_RE_.test(t)) return false;
   switch (st.step) {
@@ -317,7 +326,7 @@ function reqSave_(from) {
   if (outcome === 'none') return reply_(from, 'אין בקשה שמחכה לשליחה. ' + REQ_HINT_);
   if (outcome === 'closed') return reqAskDate_(from, st, 'בינתיים כבר מאוחר מדי לבקש לקראת השבת הזו.\n\n');
   reqMark_(from, false);
-  alyLog_(from, `בקשת עלייה ${id}`, `שבת ${st.ymd}, ${st.minyan}, ${st.olim.length} עולים`);
+  alyLog_(from, `בקשת עלייה ${id}`, `שבת ${st.ymd}, ${st.minyan}, ${st.olim.length} עולים`, st.who);
   return reply_(from, `הבקשה נרשמה ✅ (מספר ${id})\n${reqWhen_(st.label, st.ymd)}${st.minyan === REQ.anyMinyan ? '' : ', ' + st.minyan}.\n\n` +
     `היא תועבר ${st.minyan === REQ.anyMinyan ? 'לגבאים' : 'לגבאי'} לקראת השבת. חלוקת העליות בידי הגבאי, ואם תהיה שאלה הוא יחזור אליך.\n\n` +
     `לביטול: עלייה ביטול ${id}`);
@@ -332,7 +341,7 @@ function reqCancel_(from, id) {
     if (row) { reqSet_(row, 'status', REQ_ST_.cancelled); reqSet_(row, 'updated', alyNow_()); }
   } finally { lock.releaseLock(); }
   if (!row) return reply_(from, `לא מצאתי בקשה פתוחה מספר ${id} על שמך. כדי לראות את הבקשות שלך כתבו: עלייה`);
-  alyLog_(from, `בקשת עלייה ${row.id} בוטלה`, `שבת ${row.ymd}`);
+  alyLog_(from, `בקשת עלייה ${row.id} בוטלה`, `שבת ${row.ymd}`, row.name);
   if (row.seen !== REQ_ST_.open) return reply_(from, `בקשה ${row.id} בוטלה.`);
   const p = alyParts_(alyNow_());
   const inTime = `${p.ymd} ${p.hm}` < reqLastCall_(row.ymd, reqCal_(row.ymd));
@@ -480,6 +489,7 @@ function reqTick_(now) {
     const to = gabbaim.filter(g => g.minyan === mn);
     const res = waSendAll_(to.map(g => [g.phone, template_(REQ.tpl, [firstName_(g.name), when, mn, what], [REQ_ACT_ + 'show:' + sh])]));
     const ok = res.filter(r => r.ok).length, bad = res.find(r => !r.ok);
+    res.forEach((r, i) => alyLog_(to[i].phone, r.ok ? `סיכום הבקשות לשבת ${sh} נשלח אליו/ה` : `סיכום הבקשות לשבת ${sh} לא נשלח`, r.ok ? mn : `${r.code} ${r.err}`, to[i].name));
     alyLog_('', `סיכום בקשות: ${mn}`, `שבת ${sh}, ${what}, נשלח ל-${ok} מתוך ${to.length}` + (bad ? ` (${bad.code} ${bad.err})` : ''));
     if (!ok) { failed++; return; }                       // אף גבאי לא קיבל: הבדיקה הבאה תנסה שוב
     sent++;

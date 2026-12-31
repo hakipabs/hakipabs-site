@@ -46,7 +46,7 @@ const ALY_TABS_ = {
   gab: ['גבאים', ['שם', 'טלפון', 'מניין']],
   ses: ['שבתות', ['מספר', 'שבת', 'פרשה', 'מניין', 'סטטוס', 'נשלחה ל', 'גבאי', 'טלפון', 'הערות', 'עודכן']],
   ali: ['עליות', ['מספר שבת', 'שבת', 'פרשה', 'מניין', 'עלייה', 'שם', 'גבאי', 'נרשם', 'פרטים']],
-  log: ['יומן', ['זמן', 'טלפון', 'אירוע', 'פרטים']],
+  log: ['יומן', ['זמן', 'טלפון', 'אירוע', 'פרטים', 'שם']],
 };
 const ALY_ST_ = { wait: 'ממתין', busy: 'בתהליך', saved: 'נרשם' };
 const ALY_ACT_ = 'g:';
@@ -150,7 +150,8 @@ function alyTick_(now) {
     const to = s.status === ALY_ST_.wait ? gabbaim.filter(g => g.minyan === s.minyan) : [];   // מניין שכבר נרשם ידנית לא מקבל פנייה
     const res = waSendAll_(to.map(g => [g.phone, template_(ALIYOT.tpl, [firstName_(g.name), s.label, s.minyan],
       [ALY_ACT_ + 'yes:' + s.id, ALY_ACT_ + 'no:' + s.id])]));
-    res.forEach((r, i) => { if (!r.ok) alyLog_(to[i].phone, `הפנייה לשבת ${s.ymd} לא נשלחה`, `${r.code} ${r.err}`); });
+    res.forEach((r, i) => (r.ok ? alyLog_(to[i].phone, `הפנייה לשבת ${s.ymd} נשלחה אליו/ה`, s.minyan, to[i].name)
+      : alyLog_(to[i].phone, `הפנייה לשבת ${s.ymd} לא נשלחה`, `${r.code} ${r.err}`, to[i].name)));
     alySet_(s, 'sent', res.filter(r => r.ok).length);
     alyLog_('', `פנייה לגבאים: ${s.minyan}`, `שבת ${s.ymd}, נשלחה ל-${res.filter(r => r.ok).length} מתוך ${to.length}`);
   });
@@ -236,6 +237,8 @@ function alyMessage_(m) {
   if (cmd || ask) {
     const me = alyMine_(from);
     if (!me.length) return false;                       // מי שאינו גבאי: בוט המידע עונה כרגיל
+    alyLog_(from, ask ? (ask.when !== undefined ? 'שאלה: מתי עלה' : 'שאלה: מי עלה') : ALY_FIX_RE_.test(norm_(rest)) ? 'פקודה: גבאי תיקון' : 'פקודה: גבאי',
+      ask ? (ask.when !== undefined ? ask.when : ask.who) : '', me[0].name);
     if (ask) alyAnswer_(from, me, ask, st);             // גם באמצע רישום: השאלה לא נרשמת כשם, והרישום נשאר פתוח
     else if (ALY_FIX_RE_.test(norm_(rest))) alyFixLatest_(from, me);
     else alyStatus_(from, me);
@@ -305,19 +308,24 @@ function alyFixNow_(from, me, id, rows, note) {
   } finally { lock.releaseLock(); }
   if (empty) return reply_(from, 'זה היה מוחק את כל הרישום, אז לא שיניתי.');
   if (!ok) return reply_(from, 'הרישום השתנה בינתיים, ולא תיקנתי. כתבו "גבאי" כדי לראות מה המצב.');
-  alyLog_(from, 'רישום תוקן', `${ses.minyan}, שבת ${ses.ymd}, בהודעה אחרי השמירה`);
+  alyLog_(from, 'רישום תוקן', `${ses.minyan}, שבת ${ses.ymd}, בהודעה אחרי השמירה`, me[0].name);
   return buttons_(from, `תוקן ונשמר ✅ ${ses.minyan}, שבת ${ses.label}\n\n${was.join('\n')}`.slice(0, ALIYOT.maxCard), [[ALY_ACT_ + 'fix:' + ses.id, 'להציג את הרישום']]);
 }
+
+// כל לחיצה נרשמת ביומן, עם מי שלחץ. הכיתוב על הכפתור משתנה לפי ההקשר, ולכן כאן שם קבוע לכל פעולה
+const ALY_BTN_ = { yes: 'כן, הייתי הגבאי', no: 'לא הייתי', fix: 'לתקן את הרישום', note: 'להוסיף הערה', nonotes: 'בלי הערות', save: 'שמור',
+  savefix: 'לתקן ולשמור', redo: 'לכתוב מחדש', abort: 'ביטול', sh: 'הצגת שבת' };
 
 function alyAction_(from, action) {
   const i = action.indexOf(':');
   const kind = i < 0 ? action : action.slice(0, i), id = i < 0 ? '' : action.slice(i + 1);
   const me = alyMine_(from);
+  alyLog_(from, 'לחיצה: ' + (ALY_BTN_[kind] || 'כפתור לא מוכר'), kind === 'sh' ? `שבת ${id}` : id ? `שבת מספר ${id}` : '', me.length ? me[0].name : '');
   if (!me.length) return reply_(from, 'הרישום הזה פתוח רק לגבאים. אם את/ה גבאי/ת, אפשר לפנות לוועד.');
   switch (kind) {
     case 'yes': return alyClaim_(from, me, id, false);
     case 'fix': return alyClaim_(from, me, id, true);
-    case 'no': alyLog_(from, 'לא היה גבאי', `שבת מספר ${id}`); return reply_(from, 'תודה, שבוע טוב!');
+    case 'no': alyLog_(from, 'לא היה גבאי', `שבת מספר ${id}`, me[0].name); return reply_(from, 'תודה, שבוע טוב!');
     case 'note': return alyAskNote_(from);
     case 'nonotes': return alyNotes_(from, '');         // כפתור מהנוסח הקודם, שאולי עוד מופיע בשיחה
     case 'save': return alySave_(from, me, false);
@@ -357,13 +365,15 @@ function alyClaim_(from, me, id, fix, rows) {
     }
   } finally { lock.releaseLock(); }
   const what = ses ? `${ses.minyan}, שבת ${ses.label}` : '';
+  if (outcome === 'missing' || outcome === 'saved' || outcome === 'busy') alyLog_(from, 'הרישום לא נפתח',
+    outcome === 'missing' ? 'השבת לא נמצאה' : `${what}: ${outcome === 'saved' ? 'כבר נשמר' : 'רושם/ת עכשיו'} (${ses.gabbai})`, me[0].name);
   switch (outcome) {
     case 'missing': return reply_(from, 'לא מצאתי את השבת הזו. כתבו "גבאי" כדי לראות מה פתוח.');
     case 'saved': return buttons_(from, `הרישום של ${what} כבר נשמר (${ses.gabbai}). תודה!`, [[ALY_ACT_ + 'fix:' + ses.id, 'לתקן את הרישום']]);
     case 'busy': return reply_(from, `${ses.gabbai} כבר רושם/ת את ${what}. תודה!`);
     case 'nothing': return alyClaim_(from, me, id, false);
   }
-  alyLog_(from, fix ? 'תיקון רישום' : 'התחלת רישום', what);
+  alyLog_(from, fix ? 'תיקון רישום' : 'התחלת רישום', what, me[0].name);
   if (st.aliyot && rows) return alyPatch_(from, st, rows);
   return st.aliyot ? alyConfirm_(from, st, 'זה מה שנשמר. ') : alyAskNames_(from, ses);
 }
@@ -569,8 +579,8 @@ function alySave_(from, me, fixNames) {
     }
   } finally { lock.releaseLock(); }
   alyClearState_(from);
-  if (!ok) return reply_(from, 'הרישום הזה כבר לא פתוח על שמך, ולא שמרתי. כתבו "גבאי" כדי לראות מה המצב.');
-  alyLog_(from, st.fix ? 'רישום תוקן' : 'רישום נשמר', `${ses.minyan}, שבת ${ses.ymd}, ${alyCount_(st.aliyot)} עולים`);
+  if (!ok) { alyLog_(from, 'הרישום לא נשמר', 'כבר לא פתוח על שמו/ה', me[0].name); return reply_(from, 'הרישום הזה כבר לא פתוח על שמך, ולא שמרתי. כתבו "גבאי" כדי לראות מה המצב.'); }
+  alyLog_(from, st.fix ? 'רישום תוקן' : 'רישום נשמר', `${ses.minyan}, שבת ${ses.ymd}, ${alyCount_(st.aliyot)} עולים`, me[0].name);
   return buttons_(from, `נשמר ✅ ${alyCount_(st.aliyot)} עולים, ${ses.minyan}, שבת ${ses.label}.\nתודה ${firstName_(me[0].name)}! זה הכול.\n\nנזכרתם בטעות? אפשר לתקן גם עכשיו, כותבים רק את השורה, למשל:\nרביעי: דוד לוי` + alyLinkLine_('הרישום בגיליון', ALY_TABS_.ali[0]),
     [[ALY_ACT_ + 'fix:' + ses.id, 'לתקן את הרישום']]);
 }
@@ -601,6 +611,7 @@ function alyAbort_(from) {
       alySet_(ses, 'updated', alyNow_());
     }
   } finally { lock.releaseLock(); }
+  alyLog_(from, st.fix ? 'תיקון בוטל באמצע' : 'רישום בוטל באמצע', `שבת מספר ${st.id}`);
   return reply_(from, st.fix ? 'בוטל. הרישום הקודם נשאר כמו שהיה.' : 'בוטל, לא שמרתי כלום. כדי להתחיל שוב: גבאי');
 }
 
@@ -958,8 +969,21 @@ function alyEnsure_(ymd, label, gabbaim) {
   return alySessions_().filter(s => s.ymd === ymd);
 }
 
-function alyLog_(phone, event, details) {
-  try { alyTab_('log').appendRow([alyNow_(), phone || '', event, String(details || '').slice(0, 500)]); } catch (e) { Logger.log('%s %s %s', phone, event, details); }
+/**
+ * שורה ביומן: מתי, מי (טלפון ושם), מה קרה. name שלא נמסר: השם מהלשונית "גבאים". מתפלל שאינו גבאי: מי שקורא מוסר את השם.
+ * היומן לא מפיל שום דבר: תקלה בכתיבה נרשמת רק ביומן הריצה של Apps Script.
+ */
+function alyLog_(phone, event, details, name) {
+  try {
+    const sh = alyTab_('log');
+    if (!alyLogHead__) { alyLogHead__ = true; if (!sh.getRange(1, 5).getValue()) sh.getRange(1, 5).setValue(ALY_TABS_.log[1][4]); }   // גיליון מלפני עמודת "שם"
+    sh.appendRow([alyNow_(), phone || '', event, String(details || '').slice(0, 500), clean_(name === undefined ? alyLogName_(phone) : name, 60)]);
+  } catch (e) { Logger.log('%s %s %s', phone, event, details); }
+}
+let alyLogHead__ = false;
+function alyLogName_(phone) {
+  if (!phone || !props_('ALIYOT_SHEET_ID')) return '';
+  try { const g = alyMine_(phone)[0]; return g ? g.name : ''; } catch (e) { return ''; }
 }
 
 // ---------- מצב שיחה עם גבאי באמצע רישום ----------

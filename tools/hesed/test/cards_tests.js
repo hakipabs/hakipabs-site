@@ -214,7 +214,7 @@ window.runCardsTests = function (pageCards) {
   check('page, my details: a card, and my bar mitzvah worked out from the Hebrew date', r7.ok === true && p['תאריך לידה'] === 'כ"ה תמוז תשנ"ו' && p['טלפון'] === '0503330001' && p['חבר עמותה'] === 'ההורים חברים' && d.length === 1 &&
     d[0]['קרבה'] === 'המתפלל עצמו' && d[0]['של מי'] === 'ראובן בן יעקב' && d[0]['פרשה'] === 'מטות מסעי' && d[0]['לבדיקה'] === CARD_NOTE_.calc, [r7, p, d]);
   check('saving from the page does not skip replies of the old form', !props.getProperty('CARDS_DONE_UNTIL'), 0);
-  check('the log says a card was saved, without its details', log().some(r => r[2] === 'כרטיס מתפלל נשמר מהאתר') && !log().some(r => /ישראלי/.test(r.join(' '))), log());
+  check('the log says who saved a card, without its details', log().some(r => r[2] === 'כרטיס מתפלל נשמר מהאתר' && r[3] === 'הפרטים שלי' && r[4] === 'ראובן ישראלי') && !log().some(r => /תמוז|יעקב|@/.test(r.join(' '))), log());
   r7 = post(them({ own: { parsha: 'במדבר', haftara: 'מחר חודש (ערב ראש חודש)' }, family: [{ rel: 'בן', name: 'שמעון בן ראובן', birth: { d: 10, m: 'אדר', y: 5775 }, parsha: 'תצוה', haftara: 'זכור' }], yahrzeits: [{ name: 'יעקב בן יצחק', rel: 'אבא', day: { d: 15, m: 'שבט' } }] }));
   d = dates();
   check('page, dates: my parsha and haftara go on the row that was there', r7.ok && people().length === 1 && d.length === 3 && d[0]['פרשה'] === 'במדבר' && d[0]['הפטרה'] === 'מחר חודש (ערב ראש חודש)' && d[0]['לבדיקה'] === '' && d[0]['תאריך לידה'] === 'כ"ה תמוז תשנ"ו', d);
